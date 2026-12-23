@@ -1,0 +1,34 @@
+# Python & Virtualenvs
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime data (SQLite DB + attachments)
+data/*.sqlite3
+data/*.sqlite3-wal
+data/*.sqlite3-shm
+data/attachments/*
+!data/.gitkeep
+!data/attachments/.gitkeep
+
+# Env
+.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Django staticfiles
+staticfiles/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

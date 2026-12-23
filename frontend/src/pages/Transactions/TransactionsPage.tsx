@@ -1,0 +1,1385 @@
+import * as React from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Filter,
+  MinusCircle,
+  Paperclip,
+  Pencil,
+  Plus,
+  PlusCircle,
+  Receipt,
+  Repeat,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+import { transactionsApi } from '@/api/transactions';
+import { RecurrenceScopeDialog } from '@/components/transactions/RecurrenceScopeDialog';
+import { TransactionDrawer } from '@/components/transactions/TransactionDrawer';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { useAccounts } from '@/hooks/useAccounts';
+import { useCategories, useTags } from '@/hooks/useCategories';
+import {
+  useBatchTransactionEffective,
+  useDeleteTransaction,
+  useToggleTransactionEffective,
+  useTransactions,
+} from '@/hooks/useTransactions';
+import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { cn } from '@/lib/utils';
+import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
+import { useAppState } from '@/stores/appStore';
+import { ApiError } from '@/types/common';
+import type {
+  CreateTxType,
+  DateReference,
+  RecurrenceScope,
+  RecurrenceType,
+  TransactionOut,
+  TransactionSortBy,
+  TransactionStatusFilter,
+  TxType,
+} from '@/types/transactions';
+
+const PAGE_SIZE = 50;
+
+function formatISODateBR(iso: string | null): string {
+  if (!iso) return '—';
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatShortDateBR(iso: string | null): string {
+  if (!iso) return '';
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+function getTodayISO(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getSignedColorClass(cents: number): string {
+  if (cents > 0) return 'text-emerald-600 dark:text-emerald-400';
+  if (cents < 0) return 'text-red-600 dark:text-red-400';
+  return 'text-slate-600 dark:text-slate-300';
+}
+
+function isValidCreateTxType(value: string | null): value is CreateTxType {
+  return value === 'expense' || value === 'income' || value === 'transfer';
+}
+
+function isValidTxType(value: string | null): value is TxType {
+  return (
+    value === 'expense' ||
+    value === 'income' ||
+    value === 'transfer' ||
+    value === 'invoice_payment'
+  );
+}
+
+export function TransactionsPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { activeProfileId, year, month, searchQuery, setSearchQuery } =
+    useAppState();
+
+  // Filter state
+  const [typeFilter, setTypeFilter] = React.useState<TxType | ''>('');
+  const [statusFilter, setStatusFilter] =
+    React.useState<TransactionStatusFilter>('all');
+  const [recurrenceFilter, setRecurrenceFilter] = React.useState<
+    RecurrenceType | ''
+  >('');
+  const [accountFilter, setAccountFilter] = React.useState<string>('');
+  const [categoryFilter, setCategoryFilter] = React.useState<string>('');
+  const [tagFilter, setTagFilter] = React.useState<string>('');
+  const [dateReference, setDateReference] =
+    React.useState<DateReference>('due');
+  const [sortBy, setSortBy] = React.useState<TransactionSortBy>('date_due_asc');
+  const [page, setPage] = React.useState<number>(1);
+
+  // Selection & UI state
+  const [selectedIds, setSelectedIds] = React.useState<Set<number>>(
+    () => new Set(),
+  );
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [drawerInitialType, setDrawerInitialType] =
+    React.useState<CreateTxType>('expense');
+  const [editingTx, setEditingTx] = React.useState<TransactionOut | null>(null);
+  const [deletingTx, setDeletingTx] = React.useState<TransactionOut | null>(
+    null,
+  );
+  const [togglingId, setTogglingId] = React.useState<number | null>(null);
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+
+  // URL search params & navigation state integration (?account_id=, ?new=1, ?type=, ?category_id=)
+  React.useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const state = location.state as {
+      openCreate?: boolean;
+      initialType?: CreateTxType;
+    } | null;
+
+    const urlAccountId = params.get('account_id');
+    if (urlAccountId && /^\d+$/.test(urlAccountId)) {
+      setAccountFilter(urlAccountId);
+    }
+
+    const urlCategoryId = params.get('category_id');
+    if (urlCategoryId && /^\d+$/.test(urlCategoryId)) {
+      setCategoryFilter(urlCategoryId);
+    }
+
+    const urlRecurrence = params.get('recurrence_type');
+    if (
+      urlRecurrence === 'variable' ||
+      urlRecurrence === 'fixed' ||
+      urlRecurrence === 'installment'
+    ) {
+      setRecurrenceFilter(urlRecurrence);
+    }
+
+    const urlTagId = params.get('tag_id');
+    if (urlTagId && /^\d+$/.test(urlTagId)) {
+      setTagFilter(urlTagId);
+    }
+
+    const urlType = params.get('type');
+    const wantsNew = params.get('new') === '1' || state?.openCreate === true;
+
+    if (wantsNew) {
+      const resolvedInitialType: CreateTxType = state?.initialType
+        ? state.initialType
+        : isValidCreateTxType(urlType)
+          ? urlType
+          : 'expense';
+      setEditingTx(null);
+      setDrawerInitialType(resolvedInitialType);
+      setDrawerOpen(true);
+
+      // Clean one-shot query params while preserving persistent filter params like account_id
+      params.delete('new');
+      if (isValidCreateTxType(urlType)) {
+        params.delete('type');
+      }
+      const nextSearch = params.toString();
+      navigate(
+        nextSearch ? `${location.pathname}?${nextSearch}` : location.pathname,
+        { replace: true, state: null },
+      );
+    } else if (isValidTxType(urlType)) {
+      setTypeFilter(urlType);
+    }
+  }, [location.pathname, location.search, location.state, navigate]);
+
+  const trimmedSearch = searchQuery.trim();
+
+  // Reset pagination & selection when filters or period change
+  React.useEffect(() => {
+    setPage(1);
+    setSelectedIds(new Set());
+  }, [
+    year,
+    month,
+    typeFilter,
+    statusFilter,
+    recurrenceFilter,
+    accountFilter,
+    categoryFilter,
+    tagFilter,
+    dateReference,
+    sortBy,
+    trimmedSearch,
+  ]);
+
+  // Reference data for filter dropdowns
+  const { data: accountsData } = useAccounts({
+    year,
+    month,
+    include_archived: false,
+  });
+  const accounts = accountsData?.items ?? [];
+  const { data: expenseCategories = [] } = useCategories({
+    type: 'expense',
+    include_archived: false,
+  });
+  const { data: incomeCategories = [] } = useCategories({
+    type: 'income',
+    include_archived: false,
+  });
+  const { data: tags = [] } = useTags(false);
+
+  // Main transactions query
+  const parsedAccountFilter = accountFilter
+    ? Number.parseInt(accountFilter, 10)
+    : undefined;
+  const parsedCategoryFilter = categoryFilter
+    ? Number.parseInt(categoryFilter, 10)
+    : undefined;
+  const parsedTagFilter = tagFilter
+    ? Number.parseInt(tagFilter, 10)
+    : undefined;
+
+  const { data, isLoading, isError, error, refetch } = useTransactions({
+    year,
+    month,
+    date_reference: dateReference,
+    type: typeFilter || undefined,
+    status: statusFilter,
+    recurrence_type: recurrenceFilter || undefined,
+    account_id: parsedAccountFilter,
+    category_id: parsedCategoryFilter,
+    tag_ids: parsedTagFilter !== undefined ? [parsedTagFilter] : undefined,
+    search: trimmedSearch || undefined,
+    sort_by: sortBy,
+    page,
+    page_size: PAGE_SIZE,
+  });
+
+  const toggleEffectiveMutation = useToggleTransactionEffective();
+  const batchEffectiveMutation = useBatchTransactionEffective();
+  const deleteMutation = useDeleteTransaction();
+
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const summary = data?.summary ?? {
+    income_effective_cents: 0,
+    income_pending_cents: 0,
+    expense_effective_cents: 0,
+    expense_pending_cents: 0,
+    net_effective_cents: 0,
+    net_projected_cents: 0,
+  };
+
+  const hasActiveFilters =
+    typeFilter !== '' ||
+    statusFilter !== 'all' ||
+    recurrenceFilter !== '' ||
+    accountFilter !== '' ||
+    categoryFilter !== '' ||
+    tagFilter !== '' ||
+    dateReference !== 'due' ||
+    sortBy !== 'date_due_asc';
+
+  const handleClearFilters = () => {
+    setTypeFilter('');
+    setStatusFilter('all');
+    setRecurrenceFilter('');
+    setAccountFilter('');
+    setCategoryFilter('');
+    setTagFilter('');
+    setDateReference('due');
+    setSortBy('date_due_asc');
+    if (location.search) {
+      navigate(location.pathname, { replace: true });
+    }
+  };
+
+  const handleOpenCreate = (initialType: CreateTxType = 'expense') => {
+    setActionError(null);
+    setEditingTx(null);
+    setDrawerInitialType(initialType);
+    setDrawerOpen(true);
+  };
+
+  const handleOpenEdit = (tx: TransactionOut) => {
+    setActionError(null);
+    setEditingTx(tx);
+    setDrawerOpen(true);
+  };
+
+  const handleToggleEffective = async (tx: TransactionOut) => {
+    setActionError(null);
+    setTogglingId(tx.id);
+    try {
+      const nextEffective = !tx.is_effective;
+      await toggleEffectiveMutation.mutateAsync({
+        id: tx.id,
+        payload: {
+          is_effective: nextEffective,
+          date_effective: nextEffective ? getTodayISO() : null,
+        },
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setActionError(err.message);
+      } else {
+        setActionError('Não foi possível alterar a situação do lançamento.');
+      }
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleBatchEffective = async (isEffective: boolean) => {
+    if (selectedIds.size === 0) return;
+    setActionError(null);
+    try {
+      await batchEffectiveMutation.mutateAsync({
+        transaction_ids: Array.from(selectedIds),
+        is_effective: isEffective,
+        date_effective: isEffective ? getTodayISO() : null,
+      });
+      setSelectedIds(new Set());
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setActionError(err.message);
+      } else {
+        setActionError('Não foi possível atualizar os lançamentos selecionados.');
+      }
+    }
+  };
+
+  const handleConfirmDelete = async (scope: RecurrenceScope = 'only_this') => {
+    if (!deletingTx) return;
+    setActionError(null);
+    try {
+      await deleteMutation.mutateAsync({ id: deletingTx.id, scope });
+      setSelectedIds((prev) => {
+        if (!prev.has(deletingTx.id)) return prev;
+        const next = new Set(prev);
+        next.delete(deletingTx.id);
+        return next;
+      });
+      setDeletingTx(null);
+    } catch (err) {
+      setDeletingTx(null);
+      if (err instanceof ApiError) {
+        setActionError(err.message);
+      } else {
+        setActionError('Não foi possível excluir o lançamento.');
+      }
+    }
+  };
+
+  const allOnPageSelected =
+    items.length > 0 && items.every((tx) => selectedIds.has(tx.id));
+  const someOnPageSelected =
+    items.some((tx) => selectedIds.has(tx.id)) && !allOnPageSelected;
+
+  const toggleSelectAllOnPage = () => {
+    if (allOnPageSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((tx) => tx.id)));
+    }
+  };
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
+  const startItemIndex = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const endItemIndex = Math.min(total, page * PAGE_SIZE);
+
+  const isDeletingRecurring =
+    deletingTx !== null &&
+    (deletingTx.recurrence_type === 'fixed' ||
+      deletingTx.recurrence_type === 'installment');
+
+  return (
+    <div className="flex min-h-full flex-col gap-4">
+      {/* Cabeçalho */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Lançamentos
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Extrato mensal — {monthLabel}
+            {data
+              ? ` · ${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`
+              : ''}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {trimmedSearch && (
+            <Badge variant="secondary" className="gap-1.5 py-1 pr-1.5">
+              <span>Busca: &ldquo;{trimmedSearch}&rdquo;</span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="rounded-full p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                aria-label="Limpar busca"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          )}
+
+          <Button onClick={() => handleOpenCreate('expense')}>
+            <Plus className="h-4 w-4" />
+            Novo lançamento
+          </Button>
+        </div>
+      </div>
+
+      {/* Barra de ações em lote */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-2.5 text-sm dark:border-blue-900/70 dark:bg-blue-950/40">
+          <div className="flex items-center gap-2 text-xs font-medium text-blue-800 dark:text-blue-200">
+            <CheckCircle2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <span>
+              {selectedIds.size}{' '}
+              {selectedIds.size === 1
+                ? 'lançamento selecionado'
+                : 'lançamentos selecionados'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+              disabled={batchEffectiveMutation.isPending}
+              onClick={() => void handleBatchEffective(true)}
+            >
+              <Check className="h-3.5 w-3.5" />
+              Efetivar selecionados
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={batchEffectiveMutation.isPending}
+              onClick={() => void handleBatchEffective(false)}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              Desefetivar selecionados
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Limpar
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Alerta de erro */}
+      {actionError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="rounded p-1 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
+            aria-label="Fechar erro"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Barra de filtros inline */}
+      <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        {/* Linha 1: Tipo, Situação, Recorrência, Limpar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Tipo */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+              {(
+                [
+                  { value: '', label: 'Todos' },
+                  { value: 'expense', label: 'Despesas' },
+                  { value: 'income', label: 'Receitas' },
+                  { value: 'transfer', label: 'Transferências' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setTypeFilter(opt.value)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    typeFilter === opt.value
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Situação */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+              {(
+                [
+                  { value: 'all', label: 'Todas' },
+                  { value: 'effective', label: 'Efetivadas' },
+                  { value: 'pending', label: 'Pendentes' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.value)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    statusFilter === opt.value
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Recorrência */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+              {(
+                [
+                  { value: '', label: 'Todas' },
+                  { value: 'variable', label: 'Variáveis' },
+                  { value: 'fixed', label: 'Fixas' },
+                  { value: 'installment', label: 'Parceladas' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setRecurrenceFilter(opt.value)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    recurrenceFilter === opt.value
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleClearFilters}
+              className="text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+
+        {/* Linha 2: Conta, Categoria, Tag, Data de referência, Ordenação */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {/* Conta */}
+          <select
+            aria-label="Filtrar por conta"
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Todas as contas</option>
+            {accounts.map((acc) => (
+              <option key={acc.id} value={String(acc.id)}>
+                {acc.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Categoria */}
+          <select
+            aria-label="Filtrar por categoria"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Todas as categorias</option>
+            {expenseCategories.length > 0 && (
+              <optgroup label="Despesas">
+                {expenseCategories.flatMap((cat) => [
+                  <option key={`exp-${cat.id}`} value={String(cat.id)}>
+                    {cat.name}
+                  </option>,
+                  ...cat.subcategories
+                    .filter((sub) => !sub.is_archived)
+                    .map((sub) => (
+                      <option key={`exp-sub-${sub.id}`} value={String(sub.id)}>
+                        ↳ {sub.name}
+                      </option>
+                    )),
+                ])}
+              </optgroup>
+            )}
+            {incomeCategories.length > 0 && (
+              <optgroup label="Receitas">
+                {incomeCategories.flatMap((cat) => [
+                  <option key={`inc-${cat.id}`} value={String(cat.id)}>
+                    {cat.name}
+                  </option>,
+                  ...cat.subcategories
+                    .filter((sub) => !sub.is_archived)
+                    .map((sub) => (
+                      <option key={`inc-sub-${sub.id}`} value={String(sub.id)}>
+                        ↳ {sub.name}
+                      </option>
+                    )),
+                ])}
+              </optgroup>
+            )}
+          </select>
+
+          {/* Tag */}
+          <select
+            aria-label="Filtrar por tag"
+            value={tagFilter}
+            onChange={(e) => setTagFilter(e.target.value)}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="">Todas as tags</option>
+            {tags.map((tag) => (
+              <option key={tag.id} value={String(tag.id)}>
+                #{tag.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Data de referência */}
+          <select
+            aria-label="Data de referência"
+            value={dateReference}
+            onChange={(e) => setDateReference(e.target.value as DateReference)}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="due">Ref.: Vencimento</option>
+            <option value="transaction">Ref.: Lançamento</option>
+            <option value="effective">Ref.: Efetivação</option>
+          </select>
+
+          {/* Ordenação */}
+          <select
+            aria-label="Ordenação"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as TransactionSortBy)}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="date_due_asc">Vencimento (crescente)</option>
+            <option value="date_due_desc">Vencimento (decrescente)</option>
+            <option value="date_transaction_desc">Lançamento (mais recente)</option>
+            <option value="amount_desc">Maior valor</option>
+            <option value="amount_asc">Menor valor</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Tabela principal de alta densidade */}
+      <div className="flex-1 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        {isError ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+            <AlertCircle className="h-8 w-8 text-red-500" />
+            <div>
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Erro ao carregar lançamentos
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {error instanceof Error
+                  ? error.message
+                  : 'Verifique a conexão com o servidor local.'}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-400">
+                    <th className="w-10 py-3 pl-4 pr-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allOnPageSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someOnPageSelected;
+                        }}
+                        onChange={toggleSelectAllOnPage}
+                        disabled={items.length === 0}
+                        aria-label="Selecionar todos da página"
+                        className="h-4 w-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
+                      />
+                    </th>
+                    <th className="w-16 px-2 py-3 text-center font-medium">
+                      Situação
+                    </th>
+                    <th className="w-32 px-3 py-3 text-left font-medium">
+                      Data
+                    </th>
+                    <th className="px-3 py-3 text-left font-medium">
+                      Descrição
+                    </th>
+                    <th className="w-48 px-3 py-3 text-left font-medium">
+                      Categoria
+                    </th>
+                    <th className="w-48 px-3 py-3 text-left font-medium">
+                      Conta
+                    </th>
+                    <th className="w-36 px-3 py-3 text-right font-medium">
+                      Valor
+                    </th>
+                    <th className="w-24 py-3 pl-2 pr-4 text-right font-medium">
+                      Ações
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {isLoading ? (
+                    Array.from({ length: 7 }).map((_, idx) => (
+                      <tr key={idx} className="animate-pulse">
+                        <td className="py-3 pl-4 pr-2 text-center">
+                          <div className="mx-auto h-4 w-4 rounded bg-slate-200 dark:bg-slate-800" />
+                        </td>
+                        <td className="px-2 py-3 text-center">
+                          <div className="mx-auto h-6 w-6 rounded-full bg-slate-200 dark:bg-slate-800" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="h-4 w-28 rounded bg-slate-100 dark:bg-slate-800/70" />
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="h-4 w-24 rounded bg-slate-100 dark:bg-slate-800/70" />
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <div className="ml-auto h-4 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                        </td>
+                        <td className="py-3 pl-2 pr-4 text-right">
+                          <div className="ml-auto h-4 w-12 rounded bg-slate-100 dark:bg-slate-800/70" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : items.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-6 py-16 text-center">
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
+                          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
+                            {hasActiveFilters || trimmedSearch ? (
+                              <Filter className="h-5 w-5" />
+                            ) : (
+                              <Receipt className="h-5 w-5" />
+                            )}
+                          </div>
+                          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                            {hasActiveFilters || trimmedSearch
+                              ? 'Nenhum lançamento encontrado com os filtros atuais'
+                              : `Nenhum lançamento em ${monthLabel}`}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {hasActiveFilters || trimmedSearch
+                              ? 'Tente ajustar os filtros ou mudar o período selecionado.'
+                              : 'Registre sua primeira receita, despesa ou transferência deste mês.'}
+                          </p>
+                          <div className="mt-2 flex items-center gap-2">
+                            {hasActiveFilters && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleClearFilters}
+                              >
+                                Limpar filtros
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              onClick={() => handleOpenCreate('expense')}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Novo lançamento
+                            </Button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    items.map((tx) => {
+                      const isSelected = selectedIds.has(tx.id);
+                      const isRowToggling = togglingId === tx.id;
+                      const showTxDateHint =
+                        tx.date_transaction !== tx.date_due;
+                      const showEffectiveHint =
+                        tx.is_effective &&
+                        tx.date_effective &&
+                        tx.date_effective !== tx.date_due;
+
+                      const dateTooltipLines = [
+                        `Vencimento: ${formatISODateBR(tx.date_due)}`,
+                        `Lançamento: ${formatISODateBR(tx.date_transaction)}`,
+                        tx.is_effective
+                          ? `Efetivação: ${formatISODateBR(tx.date_effective)}`
+                          : 'Situação: Pendente',
+                      ].join('\n');
+
+                      const amountColorClass =
+                        tx.type === 'income'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : tx.type === 'transfer'
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-red-600 dark:text-red-400';
+
+                      const amountPrefix =
+                        tx.type === 'income'
+                          ? '+'
+                          : tx.type === 'transfer'
+                            ? ''
+                            : '-';
+
+                      return (
+                        <tr
+                          key={tx.id}
+                          className={cn(
+                            'group transition-colors hover:bg-slate-50/90 dark:hover:bg-slate-800/40',
+                            isSelected &&
+                              'bg-blue-50/50 dark:bg-blue-950/20',
+                          )}
+                        >
+                          {/* Checkbox */}
+                          <td className="py-3 pl-4 pr-2 text-center">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectRow(tx.id)}
+                              aria-label={`Selecionar ${tx.description}`}
+                              className="h-4 w-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
+                            />
+                          </td>
+
+                          {/* Situação (botão circular clicável) */}
+                          <td className="px-2 py-3 text-center">
+                            <button
+                              type="button"
+                              disabled={isRowToggling}
+                              onClick={() => void handleToggleEffective(tx)}
+                              title={
+                                tx.is_effective
+                                  ? `Efetivado em ${formatISODateBR(tx.date_effective)} — clique para marcar como pendente`
+                                  : 'Pendente — clique para efetivar agora'
+                              }
+                              aria-label={
+                                tx.is_effective
+                                  ? `Desefetivar ${tx.description}`
+                                  : `Efetivar ${tx.description}`
+                              }
+                              className={cn(
+                                'mx-auto flex h-6 w-6 items-center justify-center rounded-full border transition-all cursor-pointer disabled:opacity-50',
+                                tx.is_effective
+                                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-2xs hover:bg-emerald-600'
+                                  : 'border-dashed border-amber-400 bg-amber-50/70 text-amber-600 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-600 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-400',
+                              )}
+                            >
+                              {tx.is_effective ? (
+                                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                              ) : (
+                                <Clock className="h-3 w-3" />
+                              )}
+                            </button>
+                          </td>
+
+                          {/* Data */}
+                          <td
+                            className="px-3 py-3 align-middle"
+                            title={dateTooltipLines}
+                          >
+                            <div className="text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                              {formatISODateBR(tx.date_due)}
+                            </div>
+                            {(showTxDateHint || showEffectiveHint) && (
+                              <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] tabular-nums text-slate-400 dark:text-slate-500">
+                                {showTxDateHint && (
+                                  <span>
+                                    Lanç. {formatShortDateBR(tx.date_transaction)}
+                                  </span>
+                                )}
+                                {showEffectiveHint && (
+                                  <span>
+                                    Efet. {formatShortDateBR(tx.date_effective)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Descrição + Badges + Anexo + Tags */}
+                          <td className="px-3 py-3 align-middle">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-slate-900 dark:text-slate-100">
+                                {tx.description}
+                              </span>
+
+                              {tx.recurrence_type === 'installment' &&
+                                tx.installment_number !== null &&
+                                tx.installment_total !== null && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="px-1.5 py-0 text-[10px] tabular-nums"
+                                  >
+                                    {tx.installment_number}/{tx.installment_total}
+                                  </Badge>
+                                )}
+
+                              {tx.recurrence_type === 'fixed' && (
+                                <Badge
+                                  variant="default"
+                                  className="gap-1 px-1.5 py-0 text-[10px]"
+                                >
+                                  <Repeat className="h-2.5 w-2.5" />
+                                  Fixa
+                                </Badge>
+                              )}
+
+                              {tx.has_attachment && (
+                                <a
+                                  href={transactionsApi.getAttachmentUrl(
+                                    tx.id,
+                                    activeProfileId,
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={
+                                    tx.attachment_filename
+                                      ? `Abrir comprovante: ${tx.attachment_filename}`
+                                      : 'Abrir comprovante'
+                                  }
+                                  className="inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+                                >
+                                  <Paperclip className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                            </div>
+
+                            {tx.tags.length > 0 && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {tx.tags.map((tag) => (
+                                  <span
+                                    key={tag.id}
+                                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.25 text-[10px] font-medium text-white"
+                                    style={{
+                                      backgroundColor: tag.color || '#64748B',
+                                    }}
+                                  >
+                                    {tag.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Categoria */}
+                          <td className="px-3 py-3 align-middle">
+                            {tx.type === 'transfer' ? (
+                              <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                </span>
+                                <span className="font-medium">Transferência</span>
+                              </div>
+                            ) : tx.type === 'invoice_payment' ? (
+                              <div className="flex items-center gap-2 text-xs text-violet-600 dark:text-violet-400">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-violet-100 dark:bg-violet-950">
+                                  <CreditCard className="h-3 w-3" />
+                                </span>
+                                <span className="font-medium">Pag. fatura</span>
+                              </div>
+                            ) : tx.category_name ? (
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white shadow-2xs"
+                                  style={{
+                                    backgroundColor:
+                                      tx.category_color || '#64748B',
+                                  }}
+                                >
+                                  <CategoryIcon
+                                    name={tx.category_icon || 'tag'}
+                                    className="h-3 w-3"
+                                  />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-medium text-slate-800 dark:text-slate-200">
+                                    {tx.category_name}
+                                  </p>
+                                  {tx.parent_category_name && (
+                                    <p className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                                      {tx.parent_category_name}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                          </td>
+
+                          {/* Conta */}
+                          <td className="px-3 py-3 align-middle">
+                            {tx.type === 'transfer' ? (
+                              <div className="flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300">
+                                <span className="truncate max-w-[84px]">
+                                  {tx.account_name ?? '—'}
+                                </span>
+                                <ArrowRight className="h-3 w-3 shrink-0 text-blue-500" />
+                                <span className="truncate max-w-[84px]">
+                                  {tx.destination_account_name ?? '—'}
+                                </span>
+                              </div>
+                            ) : tx.credit_card_name ? (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                                <CreditCard className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+                                <span className="truncate">
+                                  {tx.credit_card_name}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="block truncate text-xs text-slate-700 dark:text-slate-300">
+                                {tx.account_name ?? '—'}
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Valor */}
+                          <td
+                            className={cn(
+                              'px-3 py-3 text-right font-semibold tabular-nums whitespace-nowrap',
+                              amountColorClass,
+                            )}
+                          >
+                            {amountPrefix}
+                            {formatCentsToBRL(tx.amount_cents)}
+                          </td>
+
+                          {/* Ações */}
+                          <td className="py-3 pl-2 pr-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={() => handleOpenEdit(tx)}
+                                title="Editar lançamento"
+                                aria-label={`Editar ${tx.description}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                                onClick={() => setDeletingTx(tx)}
+                                title="Excluir lançamento"
+                                aria-label={`Excluir ${tx.description}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Paginação */}
+            {total > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span>
+                  Mostrando{' '}
+                  <strong className="font-medium text-slate-700 dark:text-slate-200">
+                    {startItemIndex}–{endItemIndex}
+                  </strong>{' '}
+                  de{' '}
+                  <strong className="font-medium text-slate-700 dark:text-slate-200">
+                    {total}
+                  </strong>{' '}
+                  {total === 1 ? 'lançamento' : 'lançamentos'}
+                </span>
+
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      Anterior
+                    </Button>
+                    <span className="px-2 tabular-nums text-slate-700 dark:text-slate-200">
+                      Página {page} de {totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Próxima
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Barra flutuante inferior com resumo do período */}
+      <div className="sticky bottom-0 z-20 mt-auto flex justify-end pt-2 pointer-events-none">
+        <div className="pointer-events-auto relative flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-slate-200/90 bg-white/95 px-5 py-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/95">
+          {detailsOpen && (
+            <div className="absolute right-0 bottom-full mb-2 w-76 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  Detalhamento do período
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Fechar detalhes"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Receitas efetivadas
+                  </span>
+                  <span className="font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {formatCentsToBRL(summary.income_effective_cents)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Receitas pendentes
+                  </span>
+                  <span className="font-medium tabular-nums text-emerald-600/80 dark:text-emerald-400/80">
+                    {formatCentsToBRL(summary.income_pending_cents)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Despesas efetivadas
+                  </span>
+                  <span className="font-medium tabular-nums text-red-600 dark:text-red-400">
+                    {formatCentsToBRL(summary.expense_effective_cents)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Despesas pendentes
+                  </span>
+                  <span className="font-medium tabular-nums text-red-600/80 dark:text-red-400/80">
+                    {formatCentsToBRL(summary.expense_pending_cents)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                  <span className="font-medium text-slate-600 dark:text-slate-300">
+                    Saldo previsto
+                  </span>
+                  <span
+                    className={cn(
+                      'font-semibold tabular-nums',
+                      getSignedColorClass(summary.net_projected_cents),
+                    )}
+                  >
+                    {formatCentsToBRL(summary.net_projected_cents)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <PlusCircle className="h-4 w-4 text-emerald-500" />
+            <span className="text-slate-500 dark:text-slate-400">Receitas:</span>
+            <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {formatCentsToBRL(
+                summary.income_effective_cents + summary.income_pending_cents,
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <MinusCircle className="h-4 w-4 text-red-500" />
+            <span className="text-slate-500 dark:text-slate-400">Despesas:</span>
+            <span className="font-semibold tabular-nums text-red-600 dark:text-red-400">
+              {formatCentsToBRL(
+                summary.expense_effective_cents + summary.expense_pending_cents,
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+              <DollarSign className="h-3 w-3" />
+            </span>
+            <span className="text-slate-500 dark:text-slate-400">
+              Saldo efetivado:
+            </span>
+            <span
+              className={cn(
+                'font-semibold tabular-nums',
+                getSignedColorClass(summary.net_effective_cents),
+              )}
+            >
+              {formatCentsToBRL(summary.net_effective_cents)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <Clock className="h-4 w-4 text-blue-500" />
+            <span className="text-slate-500 dark:text-slate-400">Previsto:</span>
+            <span
+              className={cn(
+                'font-semibold tabular-nums',
+                getSignedColorClass(summary.net_projected_cents),
+              )}
+            >
+              {formatCentsToBRL(summary.net_projected_cents)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setDetailsOpen((prev) => !prev)}
+            className="ml-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 cursor-pointer"
+          >
+            Detalhes
+          </button>
+        </div>
+      </div>
+
+      {/* Drawer de Criação / Edição */}
+      <TransactionDrawer
+        open={drawerOpen}
+        onOpenChange={(nextOpen) => {
+          setDrawerOpen(nextOpen);
+          if (!nextOpen) setEditingTx(null);
+        }}
+        initialType={drawerInitialType}
+        editingTransaction={editingTx}
+        defaultAccountId={parsedAccountFilter ?? null}
+      />
+
+      {/* Modal de escopo ao excluir lançamento recorrente */}
+      {isDeletingRecurring && deletingTx && (
+        <RecurrenceScopeDialog
+          open={true}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDeletingTx(null);
+          }}
+          mode="delete"
+          recurrenceType={deletingTx.recurrence_type}
+          transactionDescription={deletingTx.description}
+          isPending={deleteMutation.isPending}
+          onConfirm={(scope) => void handleConfirmDelete(scope)}
+        />
+      )}
+
+      {/* Modal de confirmação ao excluir lançamento variável */}
+      {!isDeletingRecurring && deletingTx && (
+        <Dialog
+          open={true}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDeletingTx(null);
+          }}
+          title="Excluir lançamento"
+          description="Esta ação remove o lançamento e atualiza automaticamente o saldo das contas."
+          className="max-w-md"
+        >
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                {deletingTx.description}
+              </p>
+              <p className="mt-1 text-slate-500 dark:text-slate-400">
+                {formatISODateBR(deletingTx.date_due)} ·{' '}
+                <span className="font-medium tabular-nums">
+                  {formatCentsToBRL(deletingTx.amount_cents)}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeletingTx(null)}
+                disabled={deleteMutation.isPending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteMutation.isPending}
+                onClick={() => void handleConfirmDelete('only_this')}
+              >
+                {deleteMutation.isPending ? 'Excluindo...' : 'Excluir'}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
