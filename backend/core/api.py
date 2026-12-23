@@ -1,4 +1,5 @@
 from apps.accounts.api import router as accounts_router
+from apps.backups.api import router as backups_router
 from apps.budgets.api import router as budgets_router
 from apps.cards.api import router as cards_router
 from apps.categories.api import categories_router, tags_router
@@ -33,6 +34,7 @@ api.add_router('/budgets', budgets_router)
 api.add_router('/dashboard', dashboard_router)
 api.add_router('/analytics', analytics_router)
 api.add_router('/reports', reports_router)
+api.add_router('/backups', backups_router)
 
 
 @api.exception_handler(DomainError)

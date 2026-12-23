@@ -8,13 +8,18 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local runtime data (SQLite DB + attachments)
+# Local runtime data (SQLite DB + attachments + backups)
 data/*.sqlite3
 data/*.sqlite3-wal
 data/*.sqlite3-shm
 data/attachments/*
+data/backups/*
+data/browser_profile/
+data/desktop.log
+data/sync_config.json
 !data/.gitkeep
 !data/attachments/.gitkeep
+!data/backups/.gitkeep
 
 # Env
 .env

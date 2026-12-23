@@ -1,0 +1,21 @@
+{
+  "name": "Minhas Finanças",
+  "short_name": "Minhas Finanças",
+  "description": "Controle financeiro pessoal e empresarial com backups locais e sincronização em nuvem.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F8FAFC",
+  "theme_color": "#2563EB",
+  "lang": "pt-BR",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

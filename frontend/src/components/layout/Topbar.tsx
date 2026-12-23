@@ -60,7 +60,15 @@ function BrandMark() {
   );
 }
 
-export function Topbar() {
+export interface TopbarProps {
+  mobileMenuOpen?: boolean;
+  onToggleMobileMenu?: () => void;
+}
+
+export function Topbar({
+  mobileMenuOpen = false,
+  onToggleMobileMenu,
+}: TopbarProps = {}) {
   const location = useLocation();
   const {
     year,
@@ -88,25 +96,38 @@ export function Topbar() {
   const monthLabel = `${MONTH_NAMES[month - 1] ?? ''} / ${year}`;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-2.5 sm:gap-4 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
       {/* Left: Sidebar toggle + Logo */}
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        {/* Mobile drawer trigger (< md) */}
+        <button
+          type="button"
+          onClick={onToggleMobileMenu}
+          aria-label={mobileMenuOpen ? 'Fechar menu de navegação' : 'Abrir menu de navegação'}
+          aria-expanded={mobileMenuOpen}
+          title={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 md:hidden cursor-pointer"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+
+        {/* Desktop collapse trigger (>= md) */}
         <button
           type="button"
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
           title={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
+          className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 md:flex cursor-pointer"
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <Link
           to="/"
-          className="flex items-center gap-2 rounded-lg py-1 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="flex items-center gap-2 rounded-lg py-1 pr-1 sm:pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <BrandMark />
-          <span className="text-[17px] tracking-tight select-none">
+          <span className="hidden text-[17px] tracking-tight select-none min-[400px]:inline">
             <span className="font-bold text-slate-900 dark:text-slate-100">
               minhas
             </span>
@@ -118,7 +139,7 @@ export function Topbar() {
       </div>
 
       {/* Right: Contextual Search + Month Selector + Quick Add (+) + Profile Selector */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-1.5 sm:gap-2.5">
         {showSearch && (
           <div className="relative hidden w-60 items-center sm:flex lg:w-72">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
@@ -166,7 +187,7 @@ export function Topbar() {
                 : 'Clique para voltar ao mês atual (T)'
             }
             className={cn(
-              'min-w-[136px] rounded-full px-2.5 py-1 text-center text-sm font-medium transition-colors hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer',
+              'min-w-[112px] rounded-full px-2 py-1 text-center text-xs font-medium transition-colors hover:bg-slate-200/70 sm:min-w-[136px] sm:px-2.5 sm:text-sm dark:hover:bg-slate-700/70 cursor-pointer',
               isCurrentMonth
                 ? 'text-slate-800 dark:text-slate-100'
                 : 'text-blue-600 dark:text-blue-400',

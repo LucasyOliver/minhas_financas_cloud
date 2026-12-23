@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     'apps.cards.apps.CardsConfig',
     'apps.budgets.apps.BudgetsConfig',
     'apps.reports.apps.ReportsConfig',
+    'apps.backups.apps.BackupsConfig',
 ]
 
 MIDDLEWARE = [
@@ -77,6 +78,11 @@ ATTACHMENTS_DIR = BASE_DIR / config(
     default='data/attachments',
 )
 ATTACHMENTS_DIR.mkdir(parents=True, exist_ok=True)
+BACKUPS_DIR = BASE_DIR / config(
+    'BACKUPS_DIR',
+    default='data/backups',
+)
+BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
 
 DATABASES = {
     'default': {

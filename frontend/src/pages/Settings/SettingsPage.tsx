@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   AlertCircle,
   Archive,
@@ -33,6 +34,8 @@ import {
   useUpdateProfile,
 } from '@/hooks/useProfiles';
 import { cn } from '@/lib/utils';
+import { BackupSection } from '@/pages/Settings/BackupSection';
+import { CloudSyncSection } from '@/pages/Settings/CloudSyncSection';
 import { useAppState } from '@/stores/appStore';
 import { ApiError } from '@/types/common';
 import type { ProfileOut } from '@/types/profiles';
@@ -95,8 +98,20 @@ const KEYBOARD_SHORTCUTS: ShortcutRow[] = [
 ];
 
 export function SettingsPage() {
+  const location = useLocation();
   const { activeProfileId, setActiveProfileId, theme, toggleTheme } = useAppState();
   const [showArchived, setShowArchived] = React.useState(false);
+
+  React.useEffect(() => {
+    if (location.hash === '#cloud-sync') {
+      const target = document.getElementById('cloud-sync');
+      if (target) {
+        window.requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+    }
+  }, [location.hash]);
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingProfile, setEditingProfile] = React.useState<ProfileOut | null>(null);
@@ -222,7 +237,7 @@ export function SettingsPage() {
           Configurações
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Gerencie perfis financeiros, aparência do aplicativo e consulte os atalhos de teclado.
+          Gerencie perfis financeiros, sincronização em nuvem, backups locais, aparência e atalhos de teclado.
         </p>
       </div>
 
@@ -411,7 +426,13 @@ export function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Seção 2: Aparência e Tema */}
+      {/* Seção 2: Sincronização em Nuvem */}
+      <CloudSyncSection />
+
+      {/* Seção 3: Backup e Restauração */}
+      <BackupSection />
+
+      {/* Seção 3: Aparência e Tema */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2.5">

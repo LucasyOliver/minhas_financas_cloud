@@ -53,6 +53,7 @@ dev-backend = "python backend/manage.py runserver 127.0.0.1:8000"
 build-frontend = "npm --prefix frontend run build"
 desktop = "python desktop.py"
 desktop-check = "python desktop.py --headless-check"
+lan = "python desktop.py --lan --no-window"
 seed-demo = "python backend/manage.py seed_demo"
 
 [build-system]
