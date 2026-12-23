@@ -336,7 +336,10 @@ def _aggregate_budget_spending(
             b.id,
             COALESCE(
                 SUM(
-                    CASE WHEN t.is_effective = 1 THEN t.amount_cents ELSE 0 END
+                    CASE
+                        WHEN t.is_effective = TRUE THEN t.amount_cents
+                        ELSE 0
+                    END
                 ),
                 0
             ) AS spent_effective_cents,

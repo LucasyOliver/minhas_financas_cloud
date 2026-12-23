@@ -4,12 +4,64 @@ from typing import Any
 
 import pytest
 from apps.profiles.models import Profile
+from django.contrib.auth import get_user_model
 from django.test import Client
+
+TEST_USER_USERNAME = 'cloud_test_user'
+TEST_USER_PASSWORD = 'TestPassword123!'
+TEST_USER_EMAIL = 'cloud_test@example.com'
+
+
+def ensure_client_authenticated(client: Client):
+    """Garante usuário de teste no banco ativo e autentica o client."""
+    user_model = get_user_model()
+    user, created = user_model.objects.get_or_create(
+        username=TEST_USER_USERNAME,
+        defaults={
+            'email': TEST_USER_EMAIL,
+            'is_staff': True,
+            'is_superuser': True,
+        },
+    )
+    if created:
+        user.set_password(TEST_USER_PASSWORD)
+        user.save(update_fields=['password'])
+    client.force_login(user)
+    return user
 
 
 @pytest.fixture
-def api_client() -> Client:
+def test_user(db):
+    user_model = get_user_model()
+    user, created = user_model.objects.get_or_create(
+        username=TEST_USER_USERNAME,
+        defaults={
+            'email': TEST_USER_EMAIL,
+            'is_staff': True,
+            'is_superuser': True,
+        },
+    )
+    if created:
+        user.set_password(TEST_USER_PASSWORD)
+        user.save(update_fields=['password'])
+    return user
+
+
+@pytest.fixture
+def api_client(db, test_user) -> Client:
+    client = Client()
+    client.force_login(test_user)
+    return client
+
+
+@pytest.fixture
+def anon_client() -> Client:
     return Client()
+
+
+@pytest.fixture
+def csrf_client() -> Client:
+    return Client(enforce_csrf_checks=True)
 
 
 @pytest.fixture

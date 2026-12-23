@@ -695,7 +695,14 @@ def test_categories_seed_tree_and_no_n_plus_one(
     tree = response.json()
     assert len(tree) == expected_roots
     # 1 query to validate profile header + 1 query to fetch all categories
-    assert len(queries) <= 2
+    # (+ 2 fixed queries from Django session/user authentication middleware)
+    domain_queries = [
+        q
+        for q in queries
+        if 'django_session' not in q['sql'] and 'auth_user' not in q['sql']
+    ]
+    assert len(domain_queries) <= 2
+    assert len(queries) <= 4
 
     by_name_type = {(c['name'], c['type']): c for c in tree}
     assert ('Alimentação', 'expense') in by_name_type
@@ -774,7 +781,13 @@ def test_categories_hierarchy_depth_type_cascade_archive_and_protected_delete(
             headers=headers,
         )
     assert tree_res.status_code == 200
-    assert len(queries) <= 2
+    domain_queries = [
+        q
+        for q in queries
+        if 'django_session' not in q['sql'] and 'auth_user' not in q['sql']
+    ]
+    assert len(domain_queries) <= 2
+    assert len(queries) <= 4
     root_node = next(c for c in tree_res.json() if c['id'] == root['id'])
     assert [s['id'] for s in root_node['subcategories']] == [sub['id']]
 

@@ -22,6 +22,8 @@ class BackupInfoOut(Schema):
     database_size_bytes: int
     attachments_count: int
     backups_count: int
+    database_engine: str = 'sqlite'
+    storage_backend: str = 'local'
 
 
 class LocalBackupOut(Schema):
@@ -36,6 +38,8 @@ class RestoreBackupOut(Schema):
     safety_backup_filename: str
     restored_attachments_count: int
     restored_at: datetime
+    source_format: str = 'sqlite'
+    imported_records: dict[str, int] | None = None
 
 
 class SyncConfigIn(Schema):

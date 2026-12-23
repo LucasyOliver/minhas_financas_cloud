@@ -1,7 +1,7 @@
 from django.http import FileResponse, HttpRequest, HttpResponse
 from ninja import File, Router, Status, UploadedFile
 
-from apps.backups import services, sync
+from apps.backups import cloud_storage, services, sync
 from apps.backups.schemas import (
     BackupInfoOut,
     LocalBackupOut,
@@ -43,6 +43,12 @@ def create_local_backup(request: HttpRequest):
 
 @router.get('/local/{filename}')
 def download_local_backup(request: HttpRequest, filename: str):
+    if cloud_storage.is_gcs_enabled():
+        content, safe_name = services.read_local_backup_bytes(filename)
+        response = HttpResponse(content, content_type='application/zip')
+        response['Content-Disposition'] = f'attachment; filename="{safe_name}"'
+        return response
+
     backup_path = services.get_local_backup_path(filename)
     return FileResponse(
         backup_path.open('rb'),
@@ -54,8 +60,7 @@ def download_local_backup(request: HttpRequest, filename: str):
 
 @router.post('/local/{filename}/restore', response=RestoreBackupOut)
 def restore_local_backup(request: HttpRequest, filename: str):
-    backup_path = services.get_local_backup_path(filename)
-    return services.restore_backup_from_zip_path(backup_path)
+    return services.restore_local_backup(filename)
 
 
 @router.delete('/local/{filename}', response={204: None})

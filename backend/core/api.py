@@ -1,4 +1,5 @@
 from apps.accounts.api import router as accounts_router
+from apps.authentication.api import router as auth_router
 from apps.backups.api import router as backups_router
 from apps.budgets.api import router as budgets_router
 from apps.cards.api import router as cards_router
@@ -15,15 +16,19 @@ from django.db import IntegrityError, connection
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from ninja import NinjaAPI, Schema
+from ninja.errors import AuthenticationError
 
+from core.auth import CloudSessionAuth
 from core.exceptions import DomainError, ErrorOut
 
 api = NinjaAPI(
-    title='Minhas Finanças Desktop API',
+    title='Minhas Finanças Cloud API',
     version=settings.APP_VERSION,
     urls_namespace='api-v1',
+    auth=CloudSessionAuth(),
 )
 
+api.add_router('/auth', auth_router)
 api.add_router('/profiles', profiles_router)
 api.add_router('/accounts', accounts_router)
 api.add_router('/categories', categories_router)
@@ -35,6 +40,15 @@ api.add_router('/dashboard', dashboard_router)
 api.add_router('/analytics', analytics_router)
 api.add_router('/reports', reports_router)
 api.add_router('/backups', backups_router)
+
+
+@api.exception_handler(AuthenticationError)
+def handle_authentication_error(request, exc: AuthenticationError):
+    payload = ErrorOut(
+        code='UNAUTHORIZED',
+        detail='Faça login para continuar.',
+    )
+    return api.create_response(request, payload.model_dump(), status=401)
 
 
 @api.exception_handler(DomainError)
@@ -85,13 +99,20 @@ class HealthOut(Schema):
     app_version: str
 
 
-@api.get('/health', response=HealthOut, tags=['Health'])
+@api.get('/health', response=HealthOut, tags=['Health'], auth=None)
 def health_check(request):
-    with connection.cursor() as cursor:
-        cursor.execute('PRAGMA journal_mode;')
-        journal_mode = str(cursor.fetchone()[0]).lower()
-        cursor.execute('PRAGMA foreign_keys;')
-        foreign_keys = bool(cursor.fetchone()[0])
+    if connection.vendor == 'sqlite':
+        with connection.cursor() as cursor:
+            cursor.execute('PRAGMA journal_mode;')
+            journal_mode = str(cursor.fetchone()[0]).lower()
+            cursor.execute('PRAGMA foreign_keys;')
+            foreign_keys = bool(cursor.fetchone()[0])
+    else:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1;')
+            cursor.fetchone()
+        journal_mode = connection.vendor
+        foreign_keys = True
 
     default_profile_id: int | None = None
     try:

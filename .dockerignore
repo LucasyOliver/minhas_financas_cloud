@@ -1,0 +1,27 @@
+# Controle de versão e ambientes locais
+.git
+.gitignore
+.venv
+.env
+.env.*
+!.env.example
+
+# Dados locais, mídia e builds gerados
+data
+frontend/node_modules
+frontend/dist
+staticfiles
+docs/refs
+
+# Caches e relatórios de testes/lint
+.pytest_cache
+.ruff_cache
+htmlcov
+.coverage
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.log
+.DS_Store

@@ -1,6 +1,22 @@
 import { ApiError, type ApiErrorPayload } from '@/types/common';
 
 const ACTIVE_PROFILE_STORAGE_KEY = 'mf_active_profile_id';
+const MUTABLE_HTTP_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined' || !document.cookie) {
+    return null;
+  }
+  const cookieEntry = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('csrftoken='));
+  if (!cookieEntry) {
+    return null;
+  }
+  const rawValue = cookieEntry.slice('csrftoken='.length);
+  return rawValue ? decodeURIComponent(rawValue) : null;
+}
 
 export function getStoredProfileId(): number | null {
   const raw = window.localStorage.getItem(ACTIVE_PROFILE_STORAGE_KEY);
@@ -43,6 +59,14 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  const method = (rest.method ?? 'GET').toUpperCase();
+  if (MUTABLE_HTTP_METHODS.has(method) && !headers.has('X-CSRFToken')) {
+    const csrfToken = getCsrfToken();
+    if (csrfToken) {
+      headers.set('X-CSRFToken', csrfToken);
+    }
+  }
+
   const resolvedProfileId = profileId ?? getStoredProfileId();
   if (resolvedProfileId !== null) {
     headers.set('X-Profile-Id', String(resolvedProfileId));
@@ -50,6 +74,7 @@ export async function apiRequest<T>(
 
   const response = await fetch(url.pathname + url.search, {
     ...rest,
+    credentials: 'same-origin',
     headers,
     body:
       body === undefined
@@ -69,6 +94,11 @@ export async function apiRequest<T>(
     : await response.text();
 
   if (!response.ok) {
+    const isAuthRoute = path === '/auth' || path.startsWith('/auth/');
+    if (response.status === 401 && !isAuthRoute) {
+      window.dispatchEvent(new CustomEvent('mf:unauthorized'));
+    }
+
     const payload: ApiErrorPayload =
       typeof data === 'object' && data !== null && 'detail' in data
         ? (data as ApiErrorPayload)

@@ -119,12 +119,19 @@ def _fetch_account_metrics(
             SELECT
                 cc.default_payment_account_id AS account_id,
                 SUM(
-                    MAX(
-                        0,
-                        COALESCE(inv_items.net_items_cents, 0)
-                        - ci.carryover_credit_cents
-                        - COALESCE(inv_pay.paid_cents, 0)
-                    )
+                    CASE
+                        WHEN (
+                            COALESCE(inv_items.net_items_cents, 0)
+                            - ci.carryover_credit_cents
+                            - COALESCE(inv_pay.paid_cents, 0)
+                        ) > 0
+                        THEN (
+                            COALESCE(inv_items.net_items_cents, 0)
+                            - ci.carryover_credit_cents
+                            - COALESCE(inv_pay.paid_cents, 0)
+                        )
+                        ELSE 0
+                    END
                 ) AS unpaid_invoice_cents
             FROM card_invoices ci
             INNER JOIN credit_cards cc ON cc.id = ci.credit_card_id
@@ -161,7 +168,7 @@ def _fetch_account_metrics(
         else ''
     )
     unpaid_invoices_sub = (
-        '- COALESCE(u.unpaid_invoice_cents, 0)' if has_cards else ''
+        '- COALESCE(MAX(u.unpaid_invoice_cents), 0)' if has_cards else ''
     )
 
     sql = f"""
@@ -207,7 +214,7 @@ def _fetch_account_metrics(
             a.id,
             a.initial_balance_cents + COALESCE(SUM(
                 CASE
-                    WHEN m.is_effective = 1 AND m.eff_date < %s
+                    WHEN m.is_effective = TRUE AND m.eff_date < %s
                     THEN m.signed_cents
                     ELSE 0
                 END
@@ -250,16 +257,16 @@ def _fetch_account_metrics(
             ), 0) AS transfer_out_cents,
             a.initial_balance_cents + COALESCE(SUM(
                 CASE
-                    WHEN m.is_effective = 1 AND m.eff_date <= %s
+                    WHEN m.is_effective = TRUE AND m.eff_date <= %s
                     THEN m.signed_cents
                     ELSE 0
                 END
             ), 0) AS current_balance_cents,
             a.initial_balance_cents + COALESCE(SUM(
                 CASE
-                    WHEN m.is_effective = 1 AND m.eff_date <= %s
+                    WHEN m.is_effective = TRUE AND m.eff_date <= %s
                     THEN m.signed_cents
-                    WHEN m.is_effective = 0 AND m.date_due <= %s
+                    WHEN m.is_effective = FALSE AND m.date_due <= %s
                     THEN m.signed_cents
                     ELSE 0
                 END
@@ -268,7 +275,7 @@ def _fetch_account_metrics(
                 CASE
                     WHEN m.tx_type = 'income'
                      AND m.side = 'origin'
-                     AND m.is_effective = 1
+                     AND m.is_effective = TRUE
                      AND m.eff_date BETWEEN %s AND %s
                     THEN m.amount_cents
                     ELSE 0
@@ -278,7 +285,7 @@ def _fetch_account_metrics(
                 CASE
                     WHEN m.tx_type = 'expense'
                      AND m.side = 'origin'
-                     AND m.is_effective = 1
+                     AND m.is_effective = TRUE
                      AND m.eff_date BETWEEN %s AND %s
                     THEN m.amount_cents
                     ELSE 0
@@ -289,7 +296,7 @@ def _fetch_account_metrics(
         {unpaid_invoices_join}
         WHERE a.profile_id = %s
           {outer_account_filter}
-        GROUP BY a.id
+        GROUP BY a.id, a.initial_balance_cents
     """
 
     params: list[int | str] = [profile_id]
@@ -366,7 +373,7 @@ def _get_effective_balance_at_date(
             WHERE t.profile_id = %s
               AND t.credit_card_id IS NULL
               AND t.account_id = %s
-              AND t.is_effective = 1
+              AND t.is_effective = TRUE
               AND COALESCE(t.date_effective, t.date_due) <= %s
 
             UNION ALL
@@ -377,7 +384,7 @@ def _get_effective_balance_at_date(
             WHERE t.profile_id = %s
               AND t.type = 'transfer'
               AND t.destination_account_id = %s
-              AND t.is_effective = 1
+              AND t.is_effective = TRUE
               AND COALESCE(t.date_effective, t.date_due) <= %s
         )
         SELECT COALESCE(SUM(signed_cents), 0)
@@ -430,16 +437,16 @@ def get_transfers_summary(
         SELECT
             COALESCE(SUM(
                 CASE
-                    WHEN src.include_in_balance = 1
-                     AND dst.include_in_balance = 0
+                    WHEN src.include_in_balance = TRUE
+                     AND dst.include_in_balance = FALSE
                     THEN t.amount_cents
                     ELSE 0
                 END
             ), 0) AS saved_cents,
             COALESCE(SUM(
                 CASE
-                    WHEN src.include_in_balance = 0
-                     AND dst.include_in_balance = 1
+                    WHEN src.include_in_balance = FALSE
+                     AND dst.include_in_balance = TRUE
                     THEN t.amount_cents
                     ELSE 0
                 END
@@ -456,7 +463,7 @@ def get_transfers_summary(
         INNER JOIN accounts dst ON dst.id = t.destination_account_id
         WHERE t.profile_id = %s
           AND t.type = 'transfer'
-          AND (%s = 1 OR t.is_effective = 1)
+          AND (%s = TRUE OR t.is_effective = TRUE)
           AND (
               CASE %s
                   WHEN 'transaction' THEN t.date_transaction
@@ -467,7 +474,7 @@ def get_transfers_summary(
     """
     params = [
         profile_id,
-        1 if include_pending else 0,
+        bool(include_pending),
         date_reference,
         date_start.isoformat(),
         date_end.isoformat(),

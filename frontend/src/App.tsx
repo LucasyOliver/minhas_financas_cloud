@@ -1,8 +1,10 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
 import { AccountsPage } from '@/pages/Accounts/AccountsPage';
 import { AnalyticsPage } from '@/pages/Analytics/AnalyticsPage';
+import { LoginPage } from '@/pages/Auth/LoginPage';
 import { BudgetsPage } from '@/pages/Budgets/BudgetsPage';
 import { CardsPage } from '@/pages/Cards/CardsPage';
 import { CategoriesPage } from '@/pages/Categories/CategoriesPage';
@@ -25,7 +27,14 @@ export function App() {
   return (
     <AppStateProvider>
       <Routes>
-        <Route element={<AppShell />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          element={
+            <AuthGuard>
+              <AppShell />
+            </AuthGuard>
+          }
+        >
           <Route path="/" element={<DashboardPage />} />
           <Route path="/accounts" element={<AccountsPage />} />
           <Route path="/transactions" element={<TransactionsPage />} />

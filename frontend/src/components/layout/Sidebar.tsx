@@ -9,6 +9,7 @@ import {
   FileBarChart2,
   Landmark,
   LayoutGrid,
+  LogOut,
   Moon,
   Percent,
   PieChart,
@@ -25,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { useAuthMe, useLogout } from '@/hooks/useAuth';
 import { useSyncStatus } from '@/hooks/useBackups';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
@@ -74,7 +76,12 @@ export function Sidebar({
   const queryClient = useQueryClient();
   const { sidebarCollapsed, theme, toggleTheme } = useAppState();
   const { data: syncStatus } = useSyncStatus();
+  const { data: authMe } = useAuthMe();
+  const logoutMutation = useLogout();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  const isAuthenticated = Boolean(authMe?.authenticated);
+  const authUsername = authMe?.user?.username ?? '';
 
   const hasRemoteUpdate = syncStatus?.state === 'remote_newer';
   const isCloudSyncRoute =
@@ -293,6 +300,33 @@ export function Sidebar({
                 </span>
               )}
             </button>
+
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  logoutMutation.mutate();
+                  if (isMobile) onMobileClose?.();
+                }}
+                disabled={logoutMutation.isPending}
+                title={authUsername ? `Sair (${authUsername})` : 'Sair'}
+                aria-label={authUsername ? `Sair (${authUsername})` : 'Sair'}
+                className={cn(
+                  'flex h-9 w-full items-center rounded-xl text-sm font-medium text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400 cursor-pointer',
+                  collapsed ? 'justify-center px-0' : 'justify-between gap-2 px-3',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} />
+                  {!collapsed && <span className="truncate">Sair</span>}
+                </span>
+                {!collapsed && authUsername && (
+                  <span className="max-w-[96px] truncate text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                    {authUsername}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </>

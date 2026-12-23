@@ -36,6 +36,7 @@ import {
 import { cn } from '@/lib/utils';
 import { BackupSection } from '@/pages/Settings/BackupSection';
 import { CloudSyncSection } from '@/pages/Settings/CloudSyncSection';
+import { SecuritySection } from '@/pages/Settings/SecuritySection';
 import { useAppState } from '@/stores/appStore';
 import { ApiError } from '@/types/common';
 import type { ProfileOut } from '@/types/profiles';
@@ -237,9 +238,12 @@ export function SettingsPage() {
           Configurações
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Gerencie perfis financeiros, sincronização em nuvem, backups locais, aparência e atalhos de teclado.
+          Gerencie segurança da conta, perfis financeiros, sincronização em nuvem, backups locais, aparência e atalhos de teclado.
         </p>
       </div>
+
+      {/* Segurança e Conta */}
+      <SecuritySection />
 
       {/* Seção 1: Perfis / Workspaces */}
       <Card>

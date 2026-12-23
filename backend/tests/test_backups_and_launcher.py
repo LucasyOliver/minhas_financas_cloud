@@ -75,6 +75,7 @@ def isolated_backup_dirs(settings, tmp_path: Path) -> tuple[Path, Path]:
 def wal_file_database(
     settings,
     tmp_path: Path,
+    api_client: Client,
 ) -> Iterator[dict[str, Path]]:
     """Isolates Django onto a real file-backed SQLite WAL DB in tmp_path."""
     orig_database_path = settings.DATABASE_PATH
@@ -101,7 +102,10 @@ def wal_file_database(
     settings.ATTACHMENTS_DIR = attachments_dir
 
     try:
+        from tests.conftest import ensure_client_authenticated
+
         call_command('migrate', interactive=False, verbosity=0)
+        ensure_client_authenticated(api_client)
         yield {
             'db_path': db_path,
             'backups_dir': backups_dir,

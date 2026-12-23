@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import dj_database_url
 from decouple import Csv, config
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -25,6 +26,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # --- created apps ---
     'core.apps.CoreConfig',
+    'apps.authentication.apps.AuthenticationConfig',
     'apps.profiles.apps.ProfilesConfig',
     'apps.accounts.apps.AccountsConfig',
     'apps.categories.apps.CategoriesConfig',
@@ -84,12 +86,61 @@ BACKUPS_DIR = BASE_DIR / config(
 )
 BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': DATABASE_PATH,
+DATABASE_URL = config('DATABASE_URL', default='')
+DATABASE_SSL_REQUIRE = config(
+    'DATABASE_SSL_REQUIRE',
+    default=not DEBUG,
+    cast=bool,
+)
+
+if DATABASE_URL:
+    DATABASES = {
+        'default': dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=60,
+            ssl_require=DATABASE_SSL_REQUIRE,
+        )
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': DATABASE_PATH,
+        }
+    }
+
+GCS_BUCKET_NAME = config('GCS_BUCKET_NAME', default='')
+AUTH_REQUIRED = config('AUTH_REQUIRED', default=True, cast=bool)
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = config(
+    'SESSION_COOKIE_SECURE',
+    default=not DEBUG,
+    cast=bool,
+)
+SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_AGE = config(
+    'SESSION_COOKIE_AGE',
+    default=60 * 60 * 24 * 14,
+    cast=int,
+)
+CSRF_COOKIE_SECURE = config(
+    'CSRF_COOKIE_SECURE',
+    default=not DEBUG,
+    cast=bool,
+)
+CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_TRUSTED_ORIGINS = config(
+    'CSRF_TRUSTED_ORIGINS',
+    default=(
+        'http://localhost:5173,'
+        'http://127.0.0.1:8000,'
+        'http://127.0.0.1:18421,'
+        'https://*.run.app'
+    ),
+    cast=Csv(),
+)
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 LANGUAGE_CODE = 'pt-br'
 TIME_ZONE = 'America/Sao_Paulo'

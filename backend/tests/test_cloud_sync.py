@@ -42,6 +42,7 @@ def isolated_sync_data_dir(settings, tmp_path: Path) -> Path:
 def wal_sync_env(
     settings,
     tmp_path: Path,
+    api_client: Client,
 ) -> Iterator[dict[str, Path]]:
     """Isolates Django onto a real file-backed SQLite WAL DB in tmp_path."""
     orig_data_dir = settings.DATA_DIR
@@ -74,7 +75,10 @@ def wal_sync_env(
     settings.ATTACHMENTS_DIR = attachments_dir
 
     try:
+        from tests.conftest import ensure_client_authenticated
+
         call_command('migrate', interactive=False, verbosity=0)
+        ensure_client_authenticated(api_client)
         yield {
             'data_dir': data_dir,
             'db_path': db_path,
