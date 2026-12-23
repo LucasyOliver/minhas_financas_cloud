@@ -151,10 +151,30 @@ Ideal quando você quer acessar e lançar despesas pelo celular em casa, usando 
 
    > **Firewall:** certifique-se de que o computador e o celular estão na mesma rede Wi-Fi e que a porta TCP `18421` está liberada na rede privada (no Ubuntu: `sudo ufw allow 18421/tcp`; no Windows: permita acesso em **Redes Privadas** quando o Firewall do Windows solicitar).
 
-2. **No celular Android:**
-   - Abra o **Google Chrome** e acesse `http://<IP-DO-PC>:18421`;
-   - Toque no menu **`⋮`** (canto superior direito) → **"Instalar aplicativo"** (ou **"Adicionar à tela inicial"**);
+2. **Liberar *Secure Context* no Google Chrome do Android (feito uma única vez por IP LAN):**
+
+   > **Por que isso é necessário?** Por padrão, o Google Chrome no Android exige um *Secure Context* (`HTTPS` ou `http://127.0.0.1`) para registrar o *Service Worker* e exibir a opção **"Instalar aplicativo"** (PWA / WebAPK). Como a rede Wi-Fi doméstica usa HTTP em um IP local (`http://192.168.x.x:18421`), basta adicionar esse endereço na flag nativa do Chrome:
+
+   - No **Google Chrome do Android**, digite na barra de endereço:
+
+     ```text
+     chrome://flags/#unsafely-treat-insecure-origin-as-secure
+     ```
+
+   - No campo de texto da opção **Insecure origins treated as secure**, cole exatamente a URL exibida pelo servidor (por exemplo, `http://192.168.1.50:18421`);
+   - Mude o seletor para **Enabled** e toque em **Relaunch** (o Chrome reiniciará aplicando a permissão);
+   - Acesse `http://<IP-DO-PC>:18421` no Chrome → toque no menu **`⋮`** (canto superior direito) → **"Instalar aplicativo"**;
    - O ícone do **Minhas Finanças** aparecerá na tela inicial e abrirá em tela cheia como aplicativo nativo.
+
+3. **Alternativa por cabo USB (sem precisar da flag do Chrome):**
+
+   Se preferir não configurar a flag do Chrome, conecte o celular ao PC via USB com **Depuração USB** habilitada e redirecione a porta local com o ADB:
+
+   ```bash
+   adb reverse tcp:18421 tcp:18421
+   ```
+
+   Depois, abra **`http://127.0.0.1:18421`** no Chrome do Android e toque em **`⋮` → "Instalar aplicativo"**. Como `127.0.0.1` já é tratado como *Secure Context* nativo pelo Chrome, o PWA instala imediatamente sem nenhuma flag (o mesmo vale para a Opção 2 via Termux).
 
 ---
 

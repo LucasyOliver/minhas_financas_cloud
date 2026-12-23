@@ -99,6 +99,62 @@ def test_spa_fallback_api_404_json_and_503_without_dist(
     assert 'npm --prefix frontend run build' in missing_body
 
 
+@pytest.mark.django_db
+def test_pwa_assets_serving_and_headers(
+    api_client: Client,
+    settings,
+    tmp_path: Path,
+) -> None:
+    dist_dir = tmp_path / 'dist'
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    png_stub = b'\x89PNG\r\n\x1a\nfake-png-data'
+    (dist_dir / 'manifest.webmanifest').write_text(
+        '{"name":"Minhas Finanças","display":"standalone"}',
+        encoding='utf-8',
+    )
+    (dist_dir / 'sw.js').write_text(
+        'self.addEventListener("fetch", () => {});',
+        encoding='utf-8',
+    )
+    (dist_dir / 'icon-192.png').write_bytes(png_stub)
+    (dist_dir / 'icon-512.png').write_bytes(png_stub)
+    (dist_dir / 'icon-512-maskable.png').write_bytes(png_stub)
+    (dist_dir / 'icon.svg').write_text('<svg></svg>', encoding='utf-8')
+    settings.FRONTEND_DIST_DIR = dist_dir
+
+    manifest_resp = api_client.get('/manifest.webmanifest')
+    assert manifest_resp.status_code == 200
+    assert 'application/manifest+json' in manifest_resp['Content-Type'].lower()
+    assert manifest_resp['Cache-Control'] == 'no-cache'
+
+    sw_resp = api_client.get('/sw.js')
+    assert sw_resp.status_code == 200
+    assert 'application/javascript' in sw_resp['Content-Type'].lower()
+    assert sw_resp['Service-Worker-Allowed'] == '/'
+    assert sw_resp['Cache-Control'] == 'no-cache'
+
+    for icon_path in (
+        '/icon-192.png',
+        '/icon-512.png',
+        '/icon-512-maskable.png',
+    ):
+        icon_resp = api_client.get(icon_path)
+        assert icon_resp.status_code == 200
+        assert 'image/png' in icon_resp['Content-Type'].lower()
+        assert icon_resp.content == png_stub
+
+    svg_resp = api_client.get('/icon.svg')
+    assert svg_resp.status_code == 200
+    assert 'image/svg+xml' in svg_resp['Content-Type'].lower()
+
+    empty_dist = tmp_path / 'empty_pwa_dist'
+    empty_dist.mkdir(parents=True, exist_ok=True)
+    settings.FRONTEND_DIST_DIR = empty_dist
+    assert api_client.get('/manifest.webmanifest').status_code == 404
+    assert api_client.get('/sw.js').status_code == 404
+    assert api_client.get('/icon-192.png').status_code == 404
+
+
 @pytest.mark.django_db(transaction=True)
 def test_desktop_runtime_boot_and_shutdown(
     settings,
@@ -141,6 +197,28 @@ def test_desktop_runtime_boot_and_shutdown(
                 assert 'text/html' in content_type.lower()
                 body = response.read().decode('utf-8', errors='replace')
                 assert '<html' in body.lower() or '<!doctype' in body.lower()
+
+        dist_path = Path(settings.FRONTEND_DIST_DIR)
+        if (dist_path / 'manifest.webmanifest').is_file():
+            manifest_req = Request(
+                f'{base_url}/manifest.webmanifest',
+                headers={'Connection': 'close'},
+            )
+            with urlopen(manifest_req, timeout=5.0) as response:
+                assert response.status == 200
+                content_type = response.headers.get('Content-Type', '')
+                assert 'application/manifest+json' in content_type.lower()
+
+        if (dist_path / 'sw.js').is_file():
+            sw_req = Request(
+                f'{base_url}/sw.js',
+                headers={'Connection': 'close'},
+            )
+            with urlopen(sw_req, timeout=5.0) as response:
+                assert response.status == 200
+                content_type = response.headers.get('Content-Type', '')
+                assert 'application/javascript' in content_type.lower()
+                assert response.headers.get('Service-Worker-Allowed') == '/'
     finally:
         stop_wsgi_server(server, thread)
 

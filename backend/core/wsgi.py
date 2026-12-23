@@ -13,6 +13,6 @@ application = WhiteNoise(
     autorefresh=settings.DEBUG,
 )
 
-_frontend_dist_dir = Path(settings.FRONTEND_DIST_DIR)
-if _frontend_dist_dir.is_dir():
-    application.add_files(str(_frontend_dist_dir), prefix='/')
+_frontend_assets_dir = Path(settings.FRONTEND_DIST_DIR) / 'assets'
+if _frontend_assets_dir.is_dir():
+    application.add_files(str(_frontend_assets_dir), prefix='/assets/')

@@ -333,18 +333,28 @@ def _wait_until_interrupted() -> int:
 
 
 def _print_lan_banner(local_url: str, lan_url: str) -> None:
-    separator = '=' * 62
+    port = lan_url.rsplit(':', 1)[-1]
+    separator = '=' * 66
     print(separator)
     print('Minhas Finanças — Modo Rede Local (LAN / Wi-Fi)')
     print(separator)
     print(f'Acesso neste computador : {local_url}')
     print(f'Acesso no Android/Wi-Fi : {lan_url}')
     print()
-    print('Como instalar como aplicativo (PWA) no Android:')
-    print('  1. Conecte o celular na mesma rede Wi-Fi deste computador.')
-    print(f'  2. Abra {lan_url} no Google Chrome do Android.')
-    print('  3. Toque no menu (⋮) -> "Instalar aplicativo" ou')
-    print('     "Adicionar à tela inicial".')
+    print('Como instalar como aplicativo (PWA) no Chrome Android via Wi-Fi:')
+    print('  (O Chrome exige Secure Context para instalar PWA em IP LAN.)')
+    print('  1. Conecte o celular na mesma rede Wi-Fi e abra no Chrome:')
+    print('     chrome://flags/#unsafely-treat-insecure-origin-as-secure')
+    print(f'  2. Adicione exatamente: {lan_url}')
+    print('     mude a flag para "Enabled" e clique em "Relaunch".')
+    print(f'  3. Acesse {lan_url} -> Menu (⋮) -> "Instalar aplicativo".')
+    print()
+    print('Alternativas sem precisar da flag do Chrome (localhost seguro):')
+    print(
+        f'  - Cabo USB: adb reverse tcp:{port} tcp:{port} '
+        f'e abra http://127.0.0.1:{port}'
+    )
+    print(f'  - Offline no celular via Termux: abra http://127.0.0.1:{port}')
     print()
     print('Pressione Ctrl+C para encerrar o servidor com segurança.')
     print(separator, flush=True)
@@ -476,6 +486,25 @@ def _run_headless_check(base_url: str) -> int:
                 print(
                     f'[OK] GET {asset_path} -> {asset_status} ({asset_type})'
                 )
+
+    dist_dir = BASE_DIR / 'frontend' / 'dist'
+    pwa_checks = (
+        ('manifest.webmanifest', 'manifest'),
+        ('sw.js', 'javascript'),
+    )
+    for filename, expected_content_type in pwa_checks:
+        if (dist_dir / filename).is_file():
+            pwa_status, pwa_type, _ = _fetch_url(f'{base_url}/{filename}')
+            if (
+                pwa_status != 200
+                or expected_content_type not in pwa_type.lower()
+            ):
+                print(
+                    f'[ERRO] GET /{filename} -> {pwa_status} ({pwa_type})',
+                    file=sys.stderr,
+                )
+                return 1
+            print(f'[OK] GET /{filename} -> {pwa_status} ({pwa_type})')
 
     not_found_status, not_found_type, _ = _fetch_url(
         f'{base_url}/api/v1/__nonexistent__'
