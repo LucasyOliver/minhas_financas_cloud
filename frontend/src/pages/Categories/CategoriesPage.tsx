@@ -349,7 +349,7 @@ export function CategoriesPage() {
                       </button>
 
                       <div
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full leading-none text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10"
                         style={{ backgroundColor: category.color || '#64748B' }}
                       >
                         <CategoryIcon name={category.icon} className="h-4 w-4" />
@@ -443,10 +443,10 @@ export function CategoriesPage() {
                           <div className="flex min-w-0 items-center gap-2.5">
                             <span className="h-px w-3 bg-slate-300 dark:bg-slate-700" />
                             <div
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full leading-none text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10"
                               style={{ backgroundColor: sub.color || category.color || '#64748B' }}
                             >
-                              <CategoryIcon name={sub.icon} className="h-3 w-3" />
+                              <CategoryIcon name={sub.icon} className="h-3.5 w-3.5" />
                             </div>
                             <span className="truncate text-sm text-slate-700 dark:text-slate-200">
                               {sub.name}

@@ -15,6 +15,12 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const normalizedId = id.replace(/\\/g, '/');
+          if (normalizedId.includes('/src/pages/Analytics/')) {
+            return 'analytics-page';
+          }
+          if (normalizedId.includes('/src/pages/Reports/')) {
+            return 'reports-page';
+          }
           if (!normalizedId.includes('node_modules')) {
             return undefined;
           }

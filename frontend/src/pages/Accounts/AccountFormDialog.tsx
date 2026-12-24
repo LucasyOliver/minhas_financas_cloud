@@ -296,7 +296,7 @@ export function AccountFormDialog({
               id="account-type"
               value={accountType}
               onChange={(e) => setAccountType(e.target.value as AccountType)}
-              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
             >
               {(Object.keys(ACCOUNT_TYPE_LABELS) as AccountType[]).map((typeKey) => (
                 <option key={typeKey} value={typeKey}>

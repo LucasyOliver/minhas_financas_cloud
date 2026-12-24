@@ -53,6 +53,13 @@ import type {
 } from '@/types/reports';
 import type { RecurrenceType } from '@/types/transactions';
 
+import {
+  CategoryExpenseTreemap,
+  type CategoryTreemapItem,
+} from './CategoryExpenseTreemap';
+import { formatPercentBR } from './formatPercent';
+import { RecurrenceWaffleChart } from './RecurrenceWaffleChart';
+
 const FALLBACK_COLORS = [
   '#0EA5E9',
   '#EF4444',
@@ -102,11 +109,6 @@ function formatCompactCents(cents: number): string {
   return formatCompactReais(cents / 100);
 }
 
-function formatPercentLabel(percent: number): string {
-  const rounded = Math.round(percent * 10) / 10;
-  return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}%`;
-}
-
 function withAlpha(hex: string, alphaHex: string): string {
   if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
     return `${hex}${alphaHex}`;
@@ -121,6 +123,8 @@ interface CustomPieLabelProps {
   innerRadius?: number;
   outerRadius?: number;
   percent?: number;
+  sharePercent?: number;
+  payload?: { sharePercent?: number };
 }
 
 function renderDonutSliceLabel({
@@ -130,8 +134,17 @@ function renderDonutSliceLabel({
   innerRadius = 0,
   outerRadius = 0,
   percent = 0,
+  sharePercent,
+  payload,
 }: CustomPieLabelProps) {
-  if (percent < 0.06) return null;
+  const effectivePercent =
+    typeof sharePercent === 'number'
+      ? sharePercent
+      : typeof payload?.sharePercent === 'number'
+        ? payload.sharePercent
+        : percent * 100;
+
+  if (effectivePercent < 6) return null;
   const radian = Math.PI / 180;
   const radius = innerRadius + (outerRadius - innerRadius) * 0.52;
   const x = cx + radius * Math.cos(-midAngle * radian);
@@ -145,7 +158,7 @@ function renderDonutSliceLabel({
       dominantBaseline="central"
       className="text-[11px] font-semibold"
     >
-      {`${Math.round(percent * 100)}%`}
+      {formatPercentBR(effectivePercent)}
     </text>
   );
 }
@@ -268,7 +281,7 @@ export function AnalyticsPage() {
       ...item,
       valueReais: item.total_cents / 100,
       fillColor: item.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
-      percentText: formatPercentLabel(item.percent),
+      percentText: formatPercentBR(item.percent),
     }));
   }, [overview?.category_ranking]);
 
@@ -280,10 +293,10 @@ export function AnalyticsPage() {
   const rankingSharePercent = React.useMemo(() => {
     const total = overview?.total_cents ?? 0;
     if (total <= 0) return 0;
-    return Math.min(100, Math.round((rankingSubtotalCents / total) * 100));
+    return Math.min(100, (rankingSubtotalCents / total) * 100);
   }, [overview?.total_cents, rankingSubtotalCents]);
 
-  // Derived data for Recurrence donut
+  // Derived data for Recurrence donut (Receitas tab) — uses sharePercent to avoid colliding with Recharts' 0..1 percent
   const recurrenceItems = React.useMemo(() => {
     const rb = overview?.recurrence_breakdown;
     if (!rb) return [];
@@ -291,28 +304,28 @@ export function AnalyticsPage() {
       key: RecurrenceType;
       name: string;
       cents: number;
-      percent: number;
+      sharePercent: number;
       color: string;
     }[] = [
       {
         key: 'fixed',
         name: 'Fixas',
         cents: rb.fixed_cents,
-        percent: rb.fixed_percent,
+        sharePercent: rb.fixed_percent,
         color: '#2563EB',
       },
       {
         key: 'installment',
         name: 'Parceladas',
         cents: rb.installment_cents,
-        percent: rb.installment_percent,
+        sharePercent: rb.installment_percent,
         color: '#EF4444',
       },
       {
         key: 'variable',
         name: 'Variáveis',
         cents: rb.variable_cents,
-        percent: rb.variable_percent,
+        sharePercent: rb.variable_percent,
         color: '#F59E0B',
       },
     ];
@@ -324,13 +337,31 @@ export function AnalyticsPage() {
     [recurrenceItems],
   );
 
-  // Derived data for Category Donut card
+  // Derived data for Category Donut (Receitas tab) — omits `percent` so Recharts' 0..1 percent is never overwritten
   const categoryDonutData = React.useMemo(() => {
     return availableCategories
       .filter((item) => item.total_cents > 0)
+      .map((item, idx) => {
+        const { percent: sharePercent, ...rest } = item;
+        return {
+          ...rest,
+          sharePercent,
+          fillColor: item.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+        };
+      });
+  }, [availableCategories]);
+
+  // Derived data for Category Treemap (Despesas tab)
+  const categoryTreemapData = React.useMemo<CategoryTreemapItem[]>(() => {
+    return availableCategories
+      .filter((item) => item.total_cents > 0)
       .map((item, idx) => ({
-        ...item,
+        category_id: item.category_id,
+        name: item.name,
+        icon: item.icon,
         fillColor: item.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+        total_cents: item.total_cents,
+        percent: item.percent,
       }));
   }, [availableCategories]);
 
@@ -636,7 +667,7 @@ export function AnalyticsPage() {
                       </strong>
                       . Elas representam{' '}
                       <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                        {rankingSharePercent}%
+                        {formatPercentBR(rankingSharePercent)}
                       </strong>{' '}
                       do total de{' '}
                       <strong className="font-semibold text-slate-700 dark:text-slate-200">
@@ -787,13 +818,22 @@ export function AnalyticsPage() {
                         setSelectedCategoryId(Number.isNaN(val) ? null : val);
                       }}
                       disabled={availableCategories.length === 0}
-                      className="h-10 w-full appearance-none rounded-xl border border-slate-200/80 bg-slate-50/70 pl-11 pr-8 text-sm font-medium text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
+                      className="h-10 w-full appearance-none rounded-xl border border-slate-200/80 bg-slate-50/70 pl-11 pr-8 text-sm font-medium text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:bg-slate-900 dark:[color-scheme:dark]"
                     >
                       {availableCategories.length === 0 ? (
-                        <option value="">Nenhuma categoria disponível</option>
+                        <option
+                          value=""
+                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          Nenhuma categoria disponível
+                        </option>
                       ) : (
                         availableCategories.map((cat) => (
-                          <option key={cat.category_id} value={cat.category_id}>
+                          <option
+                            key={cat.category_id}
+                            value={cat.category_id}
+                            className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                          >
                             {cat.name} — {formatCentsToBRL(cat.total_cents)}
                           </option>
                         ))
@@ -894,7 +934,7 @@ export function AnalyticsPage() {
                                 {formatCentsToBRL(sub.total_cents)}
                               </span>
                               <Badge variant="secondary" className="text-[10px]">
-                                {formatPercentLabel(sub.percent)}
+                                {formatPercentBR(sub.percent)}
                               </Badge>
                             </div>
                           </div>
@@ -1005,7 +1045,7 @@ export function AnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* CARD 3: Por recorrência */}
+          {/* CARD 3: Por recorrência (Waffle Plot para Despesas / Rosca para Receitas) */}
           <Card className="flex flex-col">
             <CardHeader className="pb-2">
               <CardTitle>
@@ -1013,7 +1053,18 @@ export function AnalyticsPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col justify-between gap-4">
-              {recurrenceChartData.length === 0 ? (
+              {isExpenseTab ? (
+                <RecurrenceWaffleChart
+                  breakdown={overview.recurrence_breakdown}
+                  onSelectRecurrence={(recurrence) =>
+                    openReportDetail({
+                      recurrence_types: [recurrence],
+                      group_by: 'category',
+                      chart_type: 'horizontal_bar',
+                    })
+                  }
+                />
+              ) : recurrenceChartData.length === 0 ? (
                 <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-slate-400">
                   <p className="text-sm font-medium">
                     Sem dados de recorrência neste período
@@ -1052,7 +1103,7 @@ export function AnalyticsPage() {
                                   {row.name}
                                 </p>
                                 <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                  {formatCentsToBRL(row.cents)} ({formatPercentLabel(row.percent)})
+                                  {formatCentsToBRL(row.cents)} ({formatPercentBR(row.sharePercent)})
                                 </p>
                               </div>
                             );
@@ -1067,7 +1118,7 @@ export function AnalyticsPage() {
                     </div>
                   </div>
 
-                  {/* Recurrence legend list (faithful to desktop3.png) */}
+                  {/* Recurrence legend list */}
                   <div className="divide-y divide-slate-200/70 rounded-xl bg-slate-50/90 px-3 py-1 dark:divide-slate-700/60 dark:bg-slate-800/40">
                     {recurrenceItems.map((row) => (
                       <button
@@ -1090,11 +1141,11 @@ export function AnalyticsPage() {
                           <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
                             {row.name}
                           </span>
-                          <span className="text-xs text-slate-400 dark:text-slate-500">
-                            ({formatPercentLabel(row.percent)})
+                          <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
+                            ({formatPercentBR(row.sharePercent)})
                           </span>
                         </div>
-                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                           {formatCentsToBRL(row.cents)}
                         </span>
                       </button>
@@ -1105,7 +1156,7 @@ export function AnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* CARD 4: Por categoria (Donut + Lista) */}
+          {/* CARD 4: Por categoria (Treemap estilo índice para Despesas / Rosca para Receitas) */}
           <Card className="flex flex-col">
             <CardHeader className="pb-2">
               <CardTitle>
@@ -1114,7 +1165,11 @@ export function AnalyticsPage() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                title="Expandir em Relatório Detalhado (Donut)"
+                title={
+                  isExpenseTab
+                    ? 'Expandir em Relatório Detalhado'
+                    : 'Expandir em Relatório Detalhado (Donut)'
+                }
                 aria-label="Expandir distribuição por categoria"
                 onClick={() =>
                   openReportDetail({
@@ -1127,7 +1182,14 @@ export function AnalyticsPage() {
               </Button>
             </CardHeader>
             <CardContent className="flex flex-1 items-center">
-              {categoryDonutData.length === 0 ? (
+              {isExpenseTab ? (
+                <CategoryExpenseTreemap
+                  items={categoryTreemapData}
+                  totalCents={overview.total_cents}
+                  selectedCategoryId={selectedCategoryId}
+                  onSelectCategory={setSelectedCategoryId}
+                />
+              ) : categoryDonutData.length === 0 ? (
                 <div className="flex h-64 w-full flex-col items-center justify-center gap-2 text-center text-slate-400">
                   <p className="text-sm font-medium">
                     Sem categorias para exibir neste período
@@ -1184,7 +1246,7 @@ export function AnalyticsPage() {
                                   {row.name}
                                 </p>
                                 <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                  {formatCentsToBRL(row.total_cents)} ({formatPercentLabel(row.percent)})
+                                  {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.sharePercent)})
                                 </p>
                               </div>
                             );
@@ -1227,19 +1289,19 @@ export function AnalyticsPage() {
                                 <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
                                   {cat.name}
                                 </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                                   {formatCentsToBRL(cat.total_cents)}
                                 </p>
                               </div>
                             </div>
                             <span
-                              className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
                               style={{
                                 backgroundColor: withAlpha(cat.fillColor, '1F'),
                                 color: cat.fillColor,
                               }}
                             >
-                              {formatPercentLabel(cat.percent)}
+                              {formatPercentBR(cat.sharePercent)}
                             </span>
                           </button>
                         );

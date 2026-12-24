@@ -4,7 +4,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatCentsToBRL } from '@/lib/currency';
+import { formatCentsToBRL, formatPercentBR } from '@/lib/currency';
 import { useAppState } from '@/stores/appStore';
 import type { RecurrenceBreakdownOut } from '@/types/reports';
 import type { RecurrenceType } from '@/types/transactions';
@@ -17,7 +17,7 @@ interface RecurrenceSlice {
   key: RecurrenceType;
   label: string;
   amountCents: number;
-  percent: number;
+  sharePercent: number;
   color: string;
 }
 
@@ -44,7 +44,7 @@ function RecurrenceTooltip({ active, payload }: SliceTooltipProps) {
           {formatCentsToBRL(item.amountCents)}
         </span>
         <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums dark:bg-slate-800">
-          {Math.round(item.percent)}%
+          {formatPercentBR(item.sharePercent)}
         </span>
       </div>
     </div>
@@ -57,7 +57,9 @@ interface PieLabelArgs {
   midAngle: number;
   innerRadius: number;
   outerRadius: number;
-  percent: number;
+  percent?: number;
+  sharePercent?: number;
+  payload?: RecurrenceSlice;
 }
 
 const RADIAN = Math.PI / 180;
@@ -68,10 +70,20 @@ function renderInnerPercentLabel({
   midAngle,
   innerRadius,
   outerRadius,
-  percent,
+  percent = 0,
+  sharePercent,
+  payload,
 }: PieLabelArgs) {
-  const pctInt = Math.round(percent * 100);
-  if (pctInt < 7) return null;
+  const resolvedPercent =
+    typeof sharePercent === 'number'
+      ? sharePercent
+      : typeof payload?.sharePercent === 'number'
+        ? payload.sharePercent
+        : percent <= 1
+          ? percent * 100
+          : percent;
+
+  if (resolvedPercent < 7) return null;
 
   const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
   const x = cx + radius * Math.cos(-midAngle * RADIAN);
@@ -84,10 +96,10 @@ function renderInnerPercentLabel({
       fill="#FFFFFF"
       textAnchor="middle"
       dominantBaseline="central"
-      fontSize={11}
+      fontSize={10}
       fontWeight={700}
     >
-      {`${pctInt}%`}
+      {formatPercentBR(resolvedPercent)}
     </text>
   );
 }
@@ -102,21 +114,21 @@ export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
       key: 'fixed',
       label: 'Fixas',
       amountCents: data.fixed_cents,
-      percent: data.fixed_percent,
+      sharePercent: data.fixed_percent,
       color: '#2563EB',
     },
     {
       key: 'installment',
       label: 'Parceladas',
       amountCents: data.installment_cents,
-      percent: data.installment_percent,
+      sharePercent: data.installment_percent,
       color: '#F59E0B',
     },
     {
       key: 'variable',
       label: 'Variáveis',
       amountCents: data.variable_cents,
-      percent: data.variable_percent,
+      sharePercent: data.variable_percent,
       color: '#DC4C3E',
     },
   ];
@@ -215,6 +227,9 @@ export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
                   style={{ backgroundColor: slice.color }}
                 />
                 <span>{slice.label}</span>
+                <span className="text-xs font-normal text-slate-400 tabular-nums dark:text-slate-500">
+                  {formatPercentBR(slice.sharePercent)}
+                </span>
               </span>
               <span className="flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums dark:text-slate-100">
                 <span>{formatCentsToBRL(slice.amountCents)}</span>

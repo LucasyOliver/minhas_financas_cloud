@@ -39,7 +39,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useReportQuery } from '@/hooks/useReports';
-import { formatCentsToBRL } from '@/lib/currency';
+import { formatCentsToBRL, formatPercentBR } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { useAppState } from '@/stores/appStore';
@@ -196,6 +196,8 @@ interface DonutSliceLabelProps {
   innerRadius?: number;
   outerRadius?: number;
   percent?: number;
+  sharePercent?: number;
+  payload?: { sharePercent?: number };
 }
 
 function renderDonutLabel({
@@ -205,8 +207,19 @@ function renderDonutLabel({
   innerRadius = 0,
   outerRadius = 0,
   percent = 0,
+  sharePercent,
+  payload,
 }: DonutSliceLabelProps) {
-  if (percent < 0.05) return null;
+  const resolvedPercent =
+    typeof sharePercent === 'number'
+      ? sharePercent
+      : typeof payload?.sharePercent === 'number'
+        ? payload.sharePercent
+        : percent <= 1
+          ? percent * 100
+          : percent;
+
+  if (resolvedPercent < 5) return null;
   const rad = Math.PI / 180;
   const radius = innerRadius + (outerRadius - innerRadius) * 0.55;
   const x = cx + radius * Math.cos(-midAngle * rad);
@@ -220,7 +233,7 @@ function renderDonutLabel({
       dominantBaseline="central"
       className="text-[11px] font-semibold"
     >
-      {`${Math.round(percent * 100)}%`}
+      {formatPercentBR(resolvedPercent)}
     </text>
   );
 }
@@ -264,6 +277,15 @@ export function ReportDetailPage() {
       plainLabel: formatPlainBRL(Math.abs(group.total_cents)),
     }));
   }, [data?.groups]);
+
+  const donutGroups = React.useMemo(
+    () =>
+      chartGroups.map(({ percent: sharePercent, ...rest }) => ({
+        ...rest,
+        sharePercent,
+      })),
+    [chartGroups],
+  );
 
   const selectedGroup = React.useMemo(() => {
     if (!selectedGroupKey) return null;
@@ -566,7 +588,7 @@ export function ReportDetailPage() {
                             {group.label}
                           </p>
                           <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            {group.percent.toFixed(1)}% •{' '}
+                            {formatPercentBR(group.percent)} •{' '}
                             {group.transaction_count}{' '}
                             {group.transaction_count === 1
                               ? 'lançamento'
@@ -624,7 +646,7 @@ export function ReportDetailPage() {
                     <span>
                       Destacando <strong>{selectedGroup.label}</strong> (
                       {formatCentsToBRL(selectedGroup.total_cents)} •{' '}
-                      {selectedGroup.percent.toFixed(1)}%)
+                      {formatPercentBR(selectedGroup.percent)})
                     </span>
                   </div>
                   <button
@@ -723,7 +745,7 @@ export function ReportDetailPage() {
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({row.percent.toFixed(1)}%)
+                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.percent)})
                                   </p>
                                   <p className="text-[11px] text-slate-400">
                                     {row.transaction_count}{' '}
@@ -809,7 +831,7 @@ export function ReportDetailPage() {
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({row.percent.toFixed(1)}%)
+                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.percent)})
                                   </p>
                                 </div>
                               );
@@ -868,7 +890,7 @@ export function ReportDetailPage() {
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
-                            data={chartGroups}
+                            data={donutGroups}
                             dataKey="valueReais"
                             nameKey="label"
                             cx="50%"
@@ -886,7 +908,7 @@ export function ReportDetailPage() {
                             }}
                             className="cursor-pointer"
                           >
-                            {chartGroups.map((entry) => (
+                            {donutGroups.map((entry) => (
                               <Cell
                                 key={entry.key}
                                 fill={entry.fillColor}
@@ -902,14 +924,14 @@ export function ReportDetailPage() {
                           <Tooltip
                             content={({ active, payload }) => {
                               if (!active || !payload?.length) return null;
-                              const row = payload[0].payload as (typeof chartGroups)[number];
+                              const row = payload[0].payload as (typeof donutGroups)[number];
                               return (
                                 <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-900">
                                   <p className="font-semibold text-slate-900 dark:text-slate-100">
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({row.percent.toFixed(1)}%)
+                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.sharePercent)})
                                   </p>
                                 </div>
                               );
@@ -928,7 +950,7 @@ export function ReportDetailPage() {
                         </span>
                         {selectedGroup && (
                           <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            {selectedGroup.percent.toFixed(1)}%
+                            {formatPercentBR(selectedGroup.percent)}
                           </span>
                         )}
                       </div>

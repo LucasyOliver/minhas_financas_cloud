@@ -461,7 +461,7 @@ export function ReportsPage() {
                   category_ids: [],
                 }));
               }}
-              className="h-9 appearance-none rounded-full border border-slate-200 bg-slate-50 pl-7 pr-8 text-xs font-semibold text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 cursor-pointer"
+              className="h-9 appearance-none rounded-full border border-slate-200 bg-slate-50 pl-7 pr-8 text-xs font-semibold text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:bg-slate-900 dark:[color-scheme:dark] cursor-pointer"
             >
               {REPORT_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -742,7 +742,7 @@ export function ReportsPage() {
                     onChange={(e) =>
                       updateFilter('sort_by', e.target.value as ReportSortBy)
                     }
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                   >
                     {SORT_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>

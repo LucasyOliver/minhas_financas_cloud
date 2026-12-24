@@ -420,7 +420,7 @@ export function BudgetFormDialog({
                 value={categoryId}
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 required
-                className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
               >
                 <option value="">Selecione uma categoria...</option>
                 {categories.map((cat) => (
@@ -435,7 +435,7 @@ export function BudgetFormDialog({
                 value={categoryId}
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 required
-                className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
               >
                 <option value="">Selecione uma subcategoria...</option>
                 {categoriesWithSubcategories.map((parent) => (
@@ -601,7 +601,7 @@ export function BudgetFormDialog({
               id="budget-date-ref"
               value={dateReference}
               onChange={(e) => setDateReference(e.target.value as DateReference)}
-              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
             >
               {DATE_REFERENCE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

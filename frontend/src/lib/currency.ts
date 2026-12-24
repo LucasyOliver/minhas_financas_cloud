@@ -43,6 +43,18 @@ export function centsToInputString(cents: number): string {
   return (cents / 100).toFixed(2).replace('.', ',');
 }
 
+/**
+ * Formata um percentual na escala 0..100 em padrão pt-BR com até 2 casas decimais
+ * (ex.: 52.21 -> "52,21%", 50 -> "50%", 7.5 -> "7,5%").
+ */
+export function formatPercentBR(percent: number): string {
+  const safeValue = !Number.isFinite(percent) || percent === 0 ? 0 : percent;
+  return `${safeValue.toLocaleString('pt-BR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}%`;
+}
+
 export const MONTH_NAMES_PT = [
   'Janeiro',
   'Fevereiro',

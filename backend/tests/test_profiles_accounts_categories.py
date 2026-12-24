@@ -1041,6 +1041,81 @@ def test_categories_profile_isolation_and_model_clean(
         wrong_type_child.clean()
 
 
+@pytest.mark.django_db
+def test_categories_and_subcategories_persist_and_return_emojis(
+    api_client,
+    json_request,
+    default_profile,
+    profile_headers,
+):
+    # Arrange
+    headers = profile_headers(default_profile)
+
+    # Act: create root category and subcategory with emojis
+    root_res = json_request(
+        'post',
+        '/api/v1/categories',
+        payload={
+            'name': 'Lanches',
+            'type': 'expense',
+            'icon': '🍔',
+            'color': '#F97316',
+        },
+        headers=headers,
+    )
+    assert root_res.status_code == 201
+    root = root_res.json()
+    assert root['icon'] == '🍔'
+
+    sub_res = json_request(
+        'post',
+        '/api/v1/categories',
+        payload={
+            'name': 'Cafeteria',
+            'type': 'expense',
+            'parent_id': root['id'],
+            'icon': '☕',
+            'color': '#F59E0B',
+        },
+        headers=headers,
+    )
+    assert sub_res.status_code == 201
+    sub = sub_res.json()
+    assert sub['icon'] == '☕'
+
+    # Assert: tree listing returns exact emojis
+    tree_res = api_client.get(
+        '/api/v1/categories?type=expense',
+        headers=headers,
+    )
+    assert tree_res.status_code == 200
+    root_node = next(c for c in tree_res.json() if c['id'] == root['id'])
+    assert root_node['icon'] == '🍔'
+    assert root_node['subcategories'][0]['icon'] == '☕'
+
+    # Act: update emojis via PATCH on root and subcategory
+    patch_root = json_request(
+        'patch',
+        f'/api/v1/categories/{root["id"]}',
+        payload={'icon': '🍕'},
+        headers=headers,
+    )
+    patch_sub = json_request(
+        'patch',
+        f'/api/v1/categories/{sub["id"]}',
+        payload={'icon': '🍰'},
+        headers=headers,
+    )
+
+    # Assert: updated emojis returned by API and persisted in DB
+    assert patch_root.status_code == 200
+    assert patch_root.json()['icon'] == '🍕'
+    assert patch_sub.status_code == 200
+    assert patch_sub.json()['icon'] == '🍰'
+    assert Category.objects.get(pk=root['id']).icon == '🍕'
+    assert Category.objects.get(pk=sub['id']).icon == '🍰'
+
+
 # ---------------------------------------------------------------------------
 # 5. Tags (/api/v1/tags)
 # ---------------------------------------------------------------------------
