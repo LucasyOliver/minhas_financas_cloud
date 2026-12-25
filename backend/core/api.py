@@ -5,6 +5,7 @@ from apps.budgets.api import router as budgets_router
 from apps.cards.api import router as cards_router
 from apps.categories.api import categories_router, tags_router
 from apps.goals.api import router as goals_router
+from apps.market.api import router as market_router
 from apps.profiles.api import router as profiles_router
 from apps.reports.api import (
     analytics_router,
@@ -42,6 +43,7 @@ api.add_router('/dashboard', dashboard_router)
 api.add_router('/analytics', analytics_router)
 api.add_router('/reports', reports_router)
 api.add_router('/backups', backups_router)
+api.add_router('/market', market_router)
 
 
 @api.exception_handler(AuthenticationError)

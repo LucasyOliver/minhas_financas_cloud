@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     'apps.goals.apps.GoalsConfig',
     'apps.reports.apps.ReportsConfig',
     'apps.backups.apps.BackupsConfig',
+    'apps.market.apps.MarketConfig',
 ]
 
 MIDDLEWARE = [

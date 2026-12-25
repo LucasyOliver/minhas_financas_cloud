@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUpCircle,
   BarChart3,
+  Calculator,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -80,6 +81,7 @@ export function CommandPalette({
     toggleTheme,
     privacyMode,
     togglePrivacyMode,
+    toggleCalculator,
     goToPrevMonth,
     goToNextMonth,
     goToCurrentMonth,
@@ -170,6 +172,28 @@ export function CommandPalette({
         run: () => {
           close();
           openTransactionDrawer('transfer');
+        },
+      },
+      {
+        id: 'action-open-calculator',
+        group: 'actions',
+        label: 'Abrir Calculadora Rápida',
+        subtitle: 'Abrir ou fechar calculadora flutuante arrastável',
+        keywords: [
+          'calculadora',
+          'calcular',
+          'conta',
+          'soma',
+          'porcentagem',
+          'cambio',
+          'calculator',
+        ],
+        shortcut: ['Shift', 'K'],
+        icon: Calculator,
+        iconClassName: 'text-blue-600 dark:text-blue-400',
+        run: () => {
+          close();
+          toggleCalculator();
         },
       },
       {
@@ -392,6 +416,35 @@ export function CommandPalette({
         run: () => navigateTo('/analytics?tab=projection'),
       },
       {
+        id: 'nav-market',
+        group: 'navigation',
+        label: 'Ir para Indicadores Econômicos',
+        subtitle: 'Selic, CDI, IPCA, IGP-M, PTAX e cotações de mercado',
+        keywords: [
+          'indicadores',
+          'economicos',
+          'mercado',
+          'market',
+          'selic',
+          'cdi',
+          'ipca',
+          'igpm',
+          'dolar',
+          'euro',
+          'ptax',
+          'bitcoin',
+          'ibovespa',
+          'cotacoes',
+          'bcb',
+          'juros',
+          'inflacao',
+          'cambio',
+        ],
+        icon: Landmark,
+        iconClassName: 'text-blue-600 dark:text-blue-400',
+        run: () => navigateTo('/market'),
+      },
+      {
         id: 'nav-reports',
         group: 'navigation',
         label: 'Relatórios',
@@ -537,6 +590,7 @@ export function CommandPalette({
     openTransactionDrawer,
     privacyMode,
     theme,
+    toggleCalculator,
     togglePrivacyMode,
     toggleTheme,
   ]);

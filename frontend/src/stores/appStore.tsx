@@ -35,6 +35,9 @@ interface AppStateContextValue {
   setSearchQuery: (q: string) => void;
   quickCreateOpen: boolean;
   setQuickCreateOpen: (open: boolean) => void;
+  calculatorOpen: boolean;
+  setCalculatorOpen: (open: boolean) => void;
+  toggleCalculator: () => void;
   transactionDrawerOpen: boolean;
   transactionDrawerType: CreateTxType;
   transactionDrawerAccountId: number | null;
@@ -84,6 +87,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [month, setMonth] = React.useState<number>(now.getMonth() + 1);
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [quickCreateOpen, setQuickCreateOpen] = React.useState<boolean>(false);
+  const [calculatorOpen, setCalculatorOpen] = React.useState<boolean>(false);
   const [transactionDrawerOpen, setTransactionDrawerOpenState] = React.useState<boolean>(false);
   const [transactionDrawerType, setTransactionDrawerType] =
     React.useState<CreateTxType>('expense');
@@ -192,7 +196,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setStoredProfileId(id);
       setActiveProfileIdState(id);
       queryClient.invalidateQueries({
-        predicate: (query) => query.queryKey[0] !== 'profiles',
+        predicate: (query) =>
+          query.queryKey[0] !== 'profiles' && query.queryKey[0] !== 'market',
       });
     },
     [queryClient],
@@ -248,6 +253,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const toggleCalculator = React.useCallback(() => {
+    setCalculatorOpen((prev) => !prev);
+  }, []);
+
   const value = React.useMemo<AppStateContextValue>(
     () => ({
       activeProfileId,
@@ -270,6 +279,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setSearchQuery,
       quickCreateOpen,
       setQuickCreateOpen,
+      calculatorOpen,
+      setCalculatorOpen,
+      toggleCalculator,
       transactionDrawerOpen,
       transactionDrawerType,
       transactionDrawerAccountId,
@@ -299,6 +311,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       toggleSidebar,
       searchQuery,
       quickCreateOpen,
+      calculatorOpen,
+      toggleCalculator,
       transactionDrawerOpen,
       transactionDrawerType,
       transactionDrawerAccountId,

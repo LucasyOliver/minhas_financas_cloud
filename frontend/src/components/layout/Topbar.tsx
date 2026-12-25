@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import {
+  Calculator,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 
 import { ProfileSelector } from '@/components/layout/ProfileSelector';
+import { QuotesPopover } from '@/components/market/QuotesPopover';
+import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
 
@@ -82,10 +85,13 @@ export function Topbar({
     sidebarCollapsed,
     privacyMode,
     togglePrivacyMode,
+    calculatorOpen,
+    toggleCalculator,
     searchQuery,
     setSearchQuery,
     setQuickCreateOpen,
   } = useAppState();
+  const marketTheme = getDomainTheme('market');
 
   const showSearch = SEARCHABLE_PREFIXES.some(
     (prefix) =>
@@ -210,6 +216,30 @@ export function Topbar({
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Market Quotes Quick Popover */}
+        <QuotesPopover />
+
+        {/* Quick Floating Calculator Toggle */}
+        <button
+          type="button"
+          onClick={toggleCalculator}
+          aria-pressed={calculatorOpen}
+          aria-label={
+            calculatorOpen
+              ? 'Fechar calculadora rápida'
+              : 'Abrir calculadora rápida'
+          }
+          title="Calculadora rápida (Shift+K)"
+          className={cn(
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer',
+            calculatorOpen
+              ? marketTheme.pillActive
+              : 'border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+          )}
+        >
+          <Calculator className="h-4 w-4 shrink-0" strokeWidth={2} />
+        </button>
 
         {/* Privacy Mode Toggle */}
         <button

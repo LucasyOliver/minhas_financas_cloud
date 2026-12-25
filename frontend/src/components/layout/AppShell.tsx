@@ -6,6 +6,7 @@ import { QuickActionDialog } from '@/components/layout/QuickActionDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import { CommandPalette } from '@/components/shared/CommandPalette';
+import { QuickCalculatorPopover } from '@/components/shared/QuickCalculatorPopover';
 import { ScrollToTopButton } from '@/components/shared/ScrollToTopButton';
 import { ShortcutsModal } from '@/components/shared/ShortcutsModal';
 import { ToastProvider } from '@/components/shared/ToastProvider';
@@ -26,6 +27,7 @@ const RESUMABLE_PATHS = new Set<string>([
   '/cards',
   '/budgets',
   '/analytics',
+  '/market',
   '/reports',
   '/categories',
   '/tags',
@@ -297,6 +299,7 @@ export function AppShell() {
           initialUseCreditCard={transactionDrawerUseCard}
           duplicateFrom={transactionDrawerDuplicateFrom}
         />
+        <QuickCalculatorPopover />
         <CommandPalette
           open={commandPaletteOpen}
           onOpenChange={setCommandPaletteOpen}

@@ -51,6 +51,9 @@ export function useKeyboardShortcuts(
     setSearchQuery,
     quickCreateOpen,
     setQuickCreateOpen,
+    calculatorOpen,
+    setCalculatorOpen,
+    toggleCalculator,
     transactionDrawerOpen,
     setTransactionDrawerOpen,
     openTransactionDrawer,
@@ -93,6 +96,11 @@ export function useKeyboardShortcuts(
           setQuickCreateOpen(false);
           return;
         }
+        if (calculatorOpen) {
+          event.preventDefault();
+          setCalculatorOpen(false);
+          return;
+        }
         if (searchQuery) {
           event.preventDefault();
           setSearchQuery('');
@@ -127,11 +135,25 @@ export function useKeyboardShortcuts(
         return;
       }
 
-      const hasBlockingOverlay =
-        commandPaletteOpen ||
-        shortcutsModalOpen ||
-        quickCreateOpen ||
-        transactionDrawerOpen;
+      const hasBlockingModal =
+        commandPaletteOpen || shortcutsModalOpen || quickCreateOpen;
+
+      // Toggle Quick Calculator with Shift+K (funciona também ao lado do TransactionDrawer)
+      if (
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !hasBlockingModal &&
+        event.key.toLowerCase() === 'k'
+      ) {
+        event.preventDefault();
+        clearGSequence();
+        toggleCalculator();
+        return;
+      }
+
+      const hasBlockingOverlay = hasBlockingModal || transactionDrawerOpen;
 
       // Month navigation with Alt + ArrowLeft / ArrowRight
       if (
@@ -267,6 +289,7 @@ export function useKeyboardShortcuts(
       clearGSequence();
     };
   }, [
+    calculatorOpen,
     clearGSequence,
     commandPaletteOpen,
     goToCurrentMonth,
@@ -277,12 +300,14 @@ export function useKeyboardShortcuts(
     openTransactionDrawer,
     quickCreateOpen,
     searchQuery,
+    setCalculatorOpen,
     setCommandPaletteOpen,
     setQuickCreateOpen,
     setSearchQuery,
     setShortcutsModalOpen,
     setTransactionDrawerOpen,
     shortcutsModalOpen,
+    toggleCalculator,
     togglePrivacyMode,
     transactionDrawerOpen,
   ]);

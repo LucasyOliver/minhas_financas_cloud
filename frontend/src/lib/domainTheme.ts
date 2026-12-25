@@ -9,6 +9,7 @@ export type DomainKey =
   | 'goals'
   | 'analytics'
   | 'reports'
+  | 'market'
   | 'categories'
   | 'tags'
   | 'settings';
@@ -155,6 +156,18 @@ const SLATE_THEME: DomainTheme = {
   text: 'text-slate-700 dark:text-slate-300',
 };
 
+const MARKET_SAPPHIRE_THEME: DomainTheme = {
+  bar: 'bg-blue-600 dark:bg-blue-400',
+  badge:
+    'bg-blue-600/12 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300',
+  pillActive:
+    'bg-blue-600/12 text-blue-700 border-blue-600/25 dark:bg-blue-400/15 dark:text-blue-300 dark:border-blue-400/30',
+  cta: 'bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-500 dark:hover:bg-blue-600',
+  sidebarActive:
+    'bg-blue-600/12 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300',
+  text: 'text-blue-700 dark:text-blue-300',
+};
+
 export const DOMAIN_THEMES: Record<DomainKey, DomainTheme> = {
   dashboard: BLUE_THEME,
   accounts: BLUE_THEME,
@@ -166,6 +179,7 @@ export const DOMAIN_THEMES: Record<DomainKey, DomainTheme> = {
   goals: GOALS_GOLD_THEME,
   analytics: INDIGO_THEME,
   reports: SKY_THEME,
+  market: MARKET_SAPPHIRE_THEME,
   categories: TEAL_THEME,
   tags: ROSE_THEME,
   settings: SLATE_THEME,

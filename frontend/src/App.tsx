@@ -10,6 +10,7 @@ import { CardsPage } from '@/pages/Cards/CardsPage';
 import { CategoriesPage } from '@/pages/Categories/CategoriesPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { GoalsPage } from '@/pages/Goals/GoalsPage';
+import { IndicatorsPage } from '@/pages/Market/IndicatorsPage';
 import { ReportDetailPage } from '@/pages/Reports/ReportDetailPage';
 import { ReportsPage } from '@/pages/Reports/ReportsPage';
 import { SettingsPage } from '@/pages/Settings/SettingsPage';
@@ -43,6 +44,7 @@ export function App() {
           <Route path="/budgets" element={<BudgetsPage />} />
           <Route path="/goals" element={<GoalsPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/market" element={<IndicatorsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/reports/detail" element={<ReportDetailPage />} />
           <Route path="/categories" element={<CategoriesPage />} />

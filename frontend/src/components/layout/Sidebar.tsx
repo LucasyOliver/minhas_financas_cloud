@@ -54,6 +54,7 @@ const MVP_NAV_ITEMS: NavItem[] = [
   { label: 'Objetivos', to: '/goals', icon: Target, domain: 'goals' },
   { label: 'Relatórios', to: '/reports', icon: FileBarChart2, domain: 'reports' },
   { label: 'Gráficos', to: '/analytics', icon: PieChart, domain: 'analytics' },
+  { label: 'Indicadores', to: '/market', icon: Landmark, domain: 'market' },
   { label: 'Categorias', to: '/categories', icon: Shapes, domain: 'categories' },
   { label: 'Tags', to: '/tags', icon: Tag, domain: 'tags' },
 ];
