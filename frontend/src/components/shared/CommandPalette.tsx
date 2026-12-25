@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
   Sun,
   Tag,
+  TrendingUp,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -338,6 +339,27 @@ export function CommandPalette({
         keywords: ['graficos', 'analytics', 'charts', 'evolucao'],
         icon: BarChart3,
         run: () => navigateTo('/analytics'),
+      },
+      {
+        id: 'nav-balance-projection',
+        group: 'navigation',
+        label: 'Projeção de saldo (12 meses)',
+        subtitle: 'Evolução futura de receitas, despesas e saldo previsto',
+        keywords: [
+          'projecao',
+          'saldo',
+          '12 meses',
+          'futuro',
+          'previsao',
+          'fluxo',
+          'caixa',
+          'graficos',
+          'analytics',
+          'projection',
+        ],
+        icon: TrendingUp,
+        iconClassName: 'text-indigo-500 dark:text-indigo-400',
+        run: () => navigateTo('/analytics?tab=projection'),
       },
       {
         id: 'nav-reports',

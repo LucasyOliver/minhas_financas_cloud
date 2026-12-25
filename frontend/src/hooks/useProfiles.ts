@@ -71,6 +71,9 @@ export function useUpdateProfilePreferences() {
       queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['balance-breakdown'] });
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'balance-projection'],
+      });
     },
   });
 }

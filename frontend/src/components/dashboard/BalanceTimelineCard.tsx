@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  LineChart as LineChartIcon,
   ListTree,
   PiggyBank,
   SlidersHorizontal,
@@ -310,6 +311,15 @@ export function BalanceTimelineCard({
       >
         <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
         <span>Configurar</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => navigate('/analytics?tab=projection')}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-medium text-white/95 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+      >
+        <LineChartIcon className="h-3.5 w-3.5 shrink-0" />
+        <span>Projeção 12m</span>
       </button>
 
       <button

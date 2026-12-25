@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDownLeft,
@@ -57,12 +57,31 @@ import type {
 } from '@/types/reports';
 import type { RecurrenceType } from '@/types/transactions';
 
+import { BalanceProjectionTab } from './BalanceProjectionTab';
 import {
   CategoryExpenseTreemap,
   type CategoryTreemapItem,
 } from './CategoryExpenseTreemap';
 import { formatPercentBR } from './formatPercent';
 import { RecurrenceWaffleChart } from './RecurrenceWaffleChart';
+
+type AnalyticsPageTab = AnalyticsTab | 'projection';
+
+function parseAnalyticsTabParam(raw: string | null): AnalyticsPageTab {
+  switch (raw) {
+    case 'expense':
+    case 'expenses':
+      return 'expense';
+    case 'income':
+      return 'income';
+    case 'other':
+      return 'other';
+    case 'projection':
+      return 'projection';
+    default:
+      return 'expense';
+  }
+}
 
 const FALLBACK_COLORS = [
   '#0EA5E9',
@@ -185,23 +204,46 @@ function LoadingCardSkeleton({ height = 'h-[360px]' }: { height?: string }) {
 
 export function AnalyticsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { year, month, privacyMode, showPercentagesInPrivacy } = useAppState();
   const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
-  const [activeTab, setActiveTab] = React.useState<AnalyticsTab>('expense');
+  const activeTab = React.useMemo<AnalyticsPageTab>(
+    () => parseAnalyticsTabParam(searchParams.get('tab')),
+    [searchParams],
+  );
+  const handleSelectTab = React.useCallback(
+    (nextTab: AnalyticsPageTab) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', nextTab === 'expense' ? 'expenses' : nextTab);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
   const [dateReference, setDateReference] = React.useState<DateReference>('due');
   const [includePending, setIncludePending] = React.useState<boolean>(true);
   const [selectedCategoryId, setSelectedCategoryId] = React.useState<number | null>(null);
   const [granularity, setGranularity] = React.useState<EvolutionGranularity>('daily');
   const [showSubcategories, setShowSubcategories] = React.useState<boolean>(false);
 
-  const overviewQuery = useAnalyticsOverview({
-    year,
-    month,
-    tab: activeTab,
-    date_reference: dateReference,
-    include_pending: includePending,
-  });
+  const isProjectionTab = activeTab === 'projection';
+
+  const overviewQuery = useAnalyticsOverview(
+    {
+      year,
+      month,
+      tab: isProjectionTab ? 'expense' : activeTab,
+      date_reference: dateReference,
+      include_pending: includePending,
+    },
+    !isProjectionTab,
+  );
 
   const overview = overviewQuery.data;
 
@@ -213,7 +255,7 @@ export function AnalyticsPage() {
 
   // Synchronize selectedCategoryId when tab/month/profile changes
   React.useEffect(() => {
-    if (activeTab === 'other') {
+    if (activeTab === 'other' || activeTab === 'projection') {
       setSelectedCategoryId(null);
       return;
     }
@@ -236,7 +278,10 @@ export function AnalyticsPage() {
   }, [activeTab]);
 
   const evolutionQuery = useCategoryEvolution({
-    category_id: activeTab === 'other' ? null : selectedCategoryId,
+    category_id:
+      activeTab === 'other' || activeTab === 'projection'
+        ? null
+        : selectedCategoryId,
     year,
     month,
     granularity,
@@ -431,7 +476,7 @@ export function AnalyticsPage() {
         <div
           role="tablist"
           aria-label="Tipo de análise gráfica"
-          className="grid grid-cols-3 border-b border-[var(--border-hairline)]"
+          className="grid grid-cols-2 border-b border-[var(--border-hairline)] sm:grid-cols-4"
         >
           {(
             [
@@ -450,6 +495,11 @@ export function AnalyticsPage() {
                 label: 'Outros',
                 domain: 'analytics' as DomainKey,
               },
+              {
+                id: 'projection' as const,
+                label: 'Projeção',
+                domain: 'analytics' as DomainKey,
+              },
             ] as const
           ).map((tab) => {
             const isActive = activeTab === tab.id;
@@ -460,7 +510,7 @@ export function AnalyticsPage() {
                 role="tab"
                 type="button"
                 aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectTab(tab.id)}
                 className={cn(
                   'relative -mb-px py-3.5 text-center text-sm font-semibold transition-colors cursor-pointer',
                   isActive
@@ -488,7 +538,7 @@ export function AnalyticsPage() {
           <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
             <Calendar className="h-3.5 w-3.5 text-slate-400" />
             <span className="font-medium text-slate-700 dark:text-slate-200">
-              {monthLabel}
+              {isProjectionTab ? `A partir de ${monthLabel}` : monthLabel}
             </span>
             <span className="text-slate-300 dark:text-slate-700">•</span>
             <span className="font-medium">Data de referência:</span>
@@ -511,24 +561,35 @@ export function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <label
-              htmlFor="analytics-include-pending"
-              className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none"
-            >
-              <span>Considerar previsto</span>
-              <Switch
-                id="analytics-include-pending"
-                checked={includePending}
-                onCheckedChange={setIncludePending}
-              />
-            </label>
-          </div>
+          {!isProjectionTab && (
+            <div className="flex items-center gap-4">
+              <label
+                htmlFor="analytics-include-pending"
+                className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none"
+              >
+                <span>Considerar previsto</span>
+                <Switch
+                  id="analytics-include-pending"
+                  checked={includePending}
+                  onCheckedChange={setIncludePending}
+                />
+              </label>
+            </div>
+          )}
         </div>
       </div>
 
+      {/* PROJEÇÃO TAB */}
+      {isProjectionTab && (
+        <BalanceProjectionTab
+          year={year}
+          month={month}
+          dateReference={dateReference}
+        />
+      )}
+
       {/* Error state */}
-      {overviewQuery.isError && (
+      {!isProjectionTab && overviewQuery.isError && (
         <Card className="border-red-200 bg-red-50/50 dark:border-red-900/50 dark:bg-red-950/20">
           <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
             <div className="flex items-center gap-3 text-red-700 dark:text-red-300">
@@ -557,7 +618,7 @@ export function AnalyticsPage() {
       )}
 
       {/* Loading state */}
-      {overviewQuery.isLoading && activeTab !== 'other' && (
+      {!isProjectionTab && overviewQuery.isLoading && activeTab !== 'other' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <LoadingCardSkeleton />
           <LoadingCardSkeleton />
@@ -566,7 +627,7 @@ export function AnalyticsPage() {
         </div>
       )}
 
-      {overviewQuery.isLoading && activeTab === 'other' && (
+      {!isProjectionTab && overviewQuery.isLoading && activeTab === 'other' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <LoadingCardSkeleton height="h-32" />
@@ -578,7 +639,7 @@ export function AnalyticsPage() {
       )}
 
       {/* DESPESAS / RECEITAS: 2x2 Grid (faithful to desktop3.png) */}
-      {!overviewQuery.isLoading && overview && activeTab !== 'other' && (
+      {!isProjectionTab && !overviewQuery.isLoading && overview && activeTab !== 'other' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {/* CARD 1: Ranking categorias */}
           <Card className="flex flex-col">

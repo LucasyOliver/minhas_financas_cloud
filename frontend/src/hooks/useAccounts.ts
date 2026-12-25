@@ -40,6 +40,9 @@ export function useCreateAccount() {
     mutationFn: (payload: AccountIn) => accountsApi.create(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: accountsQueryKey(activeProfileId) });
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'balance-projection'],
+      });
     },
   });
 }
@@ -52,6 +55,9 @@ export function useUpdateAccount() {
       accountsApi.update(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: accountsQueryKey(activeProfileId) });
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'balance-projection'],
+      });
     },
   });
 }
@@ -63,6 +69,9 @@ export function useArchiveAccount() {
     mutationFn: (id: number) => accountsApi.toggleArchive(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: accountsQueryKey(activeProfileId) });
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'balance-projection'],
+      });
     },
   });
 }
@@ -75,6 +84,9 @@ export function useAdjustAccountBalance() {
       accountsApi.adjustBalance(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: accountsQueryKey(activeProfileId) });
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'balance-projection'],
+      });
     },
   });
 }

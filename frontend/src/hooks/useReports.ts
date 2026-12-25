@@ -5,6 +5,7 @@ import { useAppState } from '@/stores/appStore';
 import type { DateReference } from '@/types/budgets';
 import type {
   AnalyticsTab,
+  BalanceProjectionParams,
   EvolutionGranularity,
   ReportFilterIn,
   SavedFilterIn,
@@ -41,17 +42,34 @@ export function useBalanceBreakdown(
   });
 }
 
-export function useAnalyticsOverview(params: {
-  year: number;
-  month: number;
-  tab?: AnalyticsTab;
-  date_reference?: DateReference;
-  include_pending?: boolean;
-}) {
+export function useAnalyticsOverview(
+  params: {
+    year: number;
+    month: number;
+    tab?: AnalyticsTab;
+    date_reference?: DateReference;
+    include_pending?: boolean;
+  },
+  enabled = true,
+) {
   const { activeProfileId } = useAppState();
   return useQuery({
     queryKey: ['analytics', 'overview', activeProfileId, params],
     queryFn: () => reportsApi.getAnalyticsOverview(params),
+    enabled,
+  });
+}
+
+export function useBalanceProjection(
+  params: BalanceProjectionParams = {},
+  enabled = true,
+) {
+  const { activeProfileId } = useAppState();
+  return useQuery({
+    queryKey: ['analytics', 'balance-projection', activeProfileId, params],
+    queryFn: () => reportsApi.getBalanceProjection(params),
+    enabled,
+    staleTime: 30_000,
   });
 }
 

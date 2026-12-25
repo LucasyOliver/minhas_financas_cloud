@@ -29,6 +29,9 @@ function invalidateBudgetRelatedQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['budgets'] });
   queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   queryClient.invalidateQueries({ queryKey: ['balance-breakdown'] });
+  queryClient.invalidateQueries({
+    queryKey: ['analytics', 'balance-projection'],
+  });
 }
 
 export function useBudgets(params: UseBudgetsParams = {}) {

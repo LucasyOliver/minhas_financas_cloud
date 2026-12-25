@@ -66,12 +66,53 @@
   }
 }
 
+@keyframes mf-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 .mf-money-reveal {
   animation: mf-money-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.mf-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.mf-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: mf-shimmer 1.5s infinite ease-in-out;
+}
+
+.dark .mf-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(148, 163, 184, 0.14) 50%,
+    transparent 100%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mf-money-reveal {
+    animation: none;
+  }
+
+  .mf-shimmer::after {
     animation: none;
   }
 }

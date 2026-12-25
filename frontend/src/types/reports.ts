@@ -189,6 +189,55 @@ type int = number;
 export type AnalyticsTab = 'expense' | 'income' | 'other';
 export type EvolutionGranularity = 'daily' | 'monthly';
 
+export interface BalanceProjectionParams {
+  year?: number;
+  month?: number;
+  months?: number;
+  include_opening_balance?: boolean;
+  include_budgets?: boolean;
+  date_reference?: DateReference;
+}
+
+export interface BalanceProjectionMonthOut {
+  month: string;
+  year: number;
+  month_number: number;
+  label: string;
+  is_current_month: boolean;
+  income_cents: number;
+  expense_cents: number;
+  net_cents: number;
+  projected_balance_cents: number;
+  materialized_income_cents: number;
+  virtual_recurrence_income_cents: number;
+  budget_income_cents: number;
+  materialized_expense_cents: number;
+  virtual_recurrence_expense_cents: number;
+  card_invoices_cents: number;
+  budget_expense_cents: number;
+}
+
+export interface BalanceProjectionOut {
+  start_year: number;
+  start_month: number;
+  months_count: number;
+  include_opening_balance: boolean;
+  include_budgets: boolean;
+  budget_forecast_mode: BudgetForecastMode;
+  opening_balance_cents: number;
+  actual_opening_balance_cents: number;
+  ending_balance_cents: number;
+  lowest_balance_cents: number;
+  lowest_balance_month: string | null;
+  highest_balance_cents: number;
+  highest_balance_month: string | null;
+  total_income_cents: number;
+  total_expense_cents: number;
+  total_net_cents: number;
+  has_negative_balance: boolean;
+  points: BalanceProjectionMonthOut[];
+}
+
 export interface AnalyticsOverviewOut {
   year: number;
   month: number;

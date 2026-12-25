@@ -2,11 +2,12 @@ from core.context import resolve_profile_id
 from django.http import HttpRequest
 from ninja import Router, Status
 
-from apps.reports import services
+from apps.reports import projection_service, services
 from apps.reports.schemas import (
     AnalyticsOverviewOut,
     AnalyticsTab,
     BalanceBreakdownOut,
+    BalanceProjectionOut,
     CategoryEvolutionOut,
     DashboardOut,
     EvolutionGranularity,
@@ -104,6 +105,29 @@ def get_category_evolution(
         include_subcategories=include_subcategories,
         date_reference=date_reference,
         include_pending=include_pending,
+    )
+
+
+@analytics_router.get('/projection', response=BalanceProjectionOut)
+def get_balance_projection(
+    request: HttpRequest,
+    year: int | None = None,
+    month: int | None = None,
+    months: int = 12,
+    include_opening_balance: bool = True,
+    include_budgets: bool = True,
+    date_reference: DateReference = 'due',
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return projection_service.get_balance_projection(
+        profile_id=resolved_profile_id,
+        start_year=year,
+        start_month=month,
+        months=months,
+        include_opening_balance=include_opening_balance,
+        include_budgets=include_budgets,
+        date_reference=date_reference,
     )
 
 

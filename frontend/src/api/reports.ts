@@ -4,6 +4,8 @@ import type {
   AnalyticsOverviewOut,
   AnalyticsTab,
   BalanceBreakdownOut,
+  BalanceProjectionOut,
+  BalanceProjectionParams,
   CategoryEvolutionOut,
   DashboardOut,
   EvolutionGranularity,
@@ -57,6 +59,11 @@ export const reportsApi = {
   }) =>
     apiRequest<CategoryEvolutionOut>('/analytics/category-evolution', {
       params,
+    }),
+
+  getBalanceProjection: (params: BalanceProjectionParams = {}) =>
+    apiRequest<BalanceProjectionOut>('/analytics/projection', {
+      params: { ...params },
     }),
 
   queryReport: (payload: ReportFilterIn) =>

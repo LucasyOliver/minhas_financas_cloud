@@ -300,6 +300,46 @@ class CategoryEvolutionOut(Schema):
     subcategories: list[CategoryRankItemOut]
 
 
+class BalanceProjectionMonthOut(Schema):
+    month: str
+    year: int
+    month_number: int
+    label: str
+    is_current_month: bool
+    income_cents: int
+    expense_cents: int
+    net_cents: int
+    projected_balance_cents: int
+    materialized_income_cents: int
+    virtual_recurrence_income_cents: int
+    budget_income_cents: int
+    materialized_expense_cents: int
+    virtual_recurrence_expense_cents: int
+    card_invoices_cents: int
+    budget_expense_cents: int
+
+
+class BalanceProjectionOut(Schema):
+    start_year: int
+    start_month: int
+    months_count: int
+    include_opening_balance: bool
+    include_budgets: bool
+    budget_forecast_mode: BudgetForecastMode
+    opening_balance_cents: int
+    actual_opening_balance_cents: int
+    ending_balance_cents: int
+    lowest_balance_cents: int
+    lowest_balance_month: str | None
+    highest_balance_cents: int
+    highest_balance_month: str | None
+    total_income_cents: int
+    total_expense_cents: int
+    total_net_cents: int
+    has_negative_balance: bool
+    points: list[BalanceProjectionMonthOut]
+
+
 class ReportFilterIn(Schema):
     report_type: ReportType = 'expense'
     date_start: date
