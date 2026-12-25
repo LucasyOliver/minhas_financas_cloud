@@ -1,5 +1,11 @@
 import * as React from 'react';
-import { AlertCircle, Calendar, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  AlertCircle,
+  Calendar,
+  LayoutGrid,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { AccountsSummaryCard } from '@/components/dashboard/AccountsSummaryCard';
@@ -7,17 +13,28 @@ import { BalanceBreakdownDialog } from '@/components/dashboard/BalanceBreakdownD
 import { BalanceConfigDrawer } from '@/components/dashboard/BalanceConfigDrawer';
 import { BalanceTimelineCard } from '@/components/dashboard/BalanceTimelineCard';
 import { BudgetsSummaryCard } from '@/components/dashboard/BudgetsSummaryCard';
+import { CardsTotalsCard } from '@/components/dashboard/CardsTotalsCard';
 import { CashFlowCard } from '@/components/dashboard/CashFlowCard';
 import { CategoryRankingCard } from '@/components/dashboard/CategoryRankingCard';
+import { DashboardCustomizeDrawer } from '@/components/dashboard/DashboardCustomizeDrawer';
+import { ExpenseInsightsCard } from '@/components/dashboard/ExpenseInsightsCard';
+import { MonthlySavingsGaugeCard } from '@/components/dashboard/MonthlySavingsGaugeCard';
 import { OverviewKpisRow } from '@/components/dashboard/OverviewKpisRow';
 import { RecurrenceDonutCard } from '@/components/dashboard/RecurrenceDonutCard';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label, Switch } from '@/components/ui/form-controls';
+import { useProfiles } from '@/hooks/useProfiles';
 import { useDashboard } from '@/hooks/useReports';
 import { MONTH_NAMES_PT } from '@/lib/currency';
+import {
+  type DashboardWidgetId,
+  getWidgetSpanClass,
+  resolveDashboardLayout,
+} from '@/lib/dashboardWidgets';
 import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
@@ -69,112 +86,67 @@ function DashboardSkeleton() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-        {/* Coluna Principal */}
-        <div className="flex flex-col gap-5 xl:col-span-8">
-          {/* Visão geral KPIs */}
-          <div className="space-y-3">
-            <SkeletonBlock className="h-4 w-24" />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[0, 1, 2, 3].map((idx) => (
-                <Card key={idx} className="space-y-3 p-4">
-                  <div className="flex items-center gap-3">
-                    <SkeletonBlock className="h-10 w-10 rounded-full" />
-                    <div className="flex-1 space-y-1.5">
-                      <SkeletonBlock className="h-4 w-24" />
-                      <SkeletonBlock className="h-3 w-20" />
-                    </div>
-                  </div>
-                  <SkeletonBlock className="h-5 w-32 rounded-full" />
-                </Card>
-              ))}
-            </div>
-          </div>
-
-          {/* Ranking de categorias */}
-          <Card>
-            <CardContent className="space-y-4 p-5">
-              <div className="flex items-center justify-between">
-                <SkeletonBlock className="h-5 w-36" />
-                <SkeletonBlock className="h-6 w-14" />
-              </div>
-              <div className="space-y-3 pt-1">
-                <SkeletonBlock className="h-5 w-full" />
-                <SkeletonBlock className="h-5 w-4/5" />
-                <SkeletonBlock className="h-5 w-3/4" />
-                <SkeletonBlock className="h-5 w-1/3" />
-                <SkeletonBlock className="h-5 w-1/5" />
-              </div>
-              <SkeletonBlock className="mx-auto h-3 w-72" />
-            </CardContent>
-          </Card>
-
-          {/* Contas */}
-          <Card>
-            <CardContent className="space-y-4 p-5">
-              <div className="flex items-center justify-between">
-                <SkeletonBlock className="h-5 w-20" />
-                <SkeletonBlock className="h-6 w-8" />
-              </div>
-              {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <SkeletonBlock className="h-8 w-8 rounded-full" />
-                    <SkeletonBlock className="h-4 w-32" />
-                  </div>
-                  <SkeletonBlock className="h-4 w-20" />
-                  <SkeletonBlock className="h-4 w-20" />
-                  <SkeletonBlock className="h-4 w-20" />
-                  <SkeletonBlock className="h-4 w-20" />
+      {/* Grid 12 colunas modular */}
+      <div className="grid grid-cols-12 gap-5">
+        {/* Visão geral KPIs (6 cards) */}
+        <div className="col-span-12 space-y-3">
+          <SkeletonBlock className="h-4 w-24" />
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            {[0, 1, 2, 3, 4, 5].map((idx) => (
+              <Card key={idx} className="space-y-2.5 p-3.5">
+                <div className="flex items-center gap-2.5">
+                  <SkeletonBlock className="h-8 w-8 rounded-full" />
+                  <SkeletonBlock className="h-3 w-20" />
                 </div>
-              ))}
+                <SkeletonBlock className="h-5 w-24" />
+                <SkeletonBlock className="h-4 w-28 rounded-full" />
+              </Card>
+            ))}
+          </div>
+        </div>
+
+        {/* Fluxo de caixa (7) + Economia mensal (5) */}
+        <div className="col-span-12 lg:col-span-6 xl:col-span-7">
+          <Card>
+            <CardContent className="space-y-3 p-5">
+              <SkeletonBlock className="h-5 w-36" />
+              <SkeletonBlock className="h-48 w-full rounded-xl" />
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
             </CardContent>
           </Card>
         </div>
 
-        {/* Coluna Direita */}
-        <div className="flex flex-col gap-5 xl:col-span-4">
-          <Card className="px-4 py-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <SkeletonBlock className="h-4 w-48" />
-              <SkeletonBlock className="h-5 w-24 rounded-full" />
-            </div>
-          </Card>
-
+        <div className="col-span-12 lg:col-span-6 xl:col-span-5">
           <Card>
             <CardContent className="space-y-4 p-5">
-              <SkeletonBlock className="h-5 w-44" />
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="flex items-center gap-3">
-                  <SkeletonBlock className="h-9 w-9 rounded-full" />
-                  <div className="flex-1 space-y-2">
-                    <div className="flex justify-between">
-                      <SkeletonBlock className="h-3.5 w-24" />
-                      <SkeletonBlock className="h-3.5 w-16" />
-                    </div>
-                    <SkeletonBlock className="h-2.5 w-full rounded-full" />
-                  </div>
-                </div>
-              ))}
+              <SkeletonBlock className="h-5 w-36" />
+              <SkeletonBlock className="mx-auto h-32 w-56 rounded-t-full" />
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
             </CardContent>
           </Card>
+        </div>
 
+        {/* Ranking categorias (7) + Recorrência (5) */}
+        <div className="col-span-12 lg:col-span-6 xl:col-span-7">
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <SkeletonBlock className="h-5 w-36" />
+              <div className="space-y-3">
+                <SkeletonBlock className="h-5 w-full" />
+                <SkeletonBlock className="h-5 w-4/5" />
+                <SkeletonBlock className="h-5 w-3/4" />
+                <SkeletonBlock className="h-5 w-1/2" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="col-span-12 lg:col-span-6 xl:col-span-5">
           <Card>
             <CardContent className="space-y-4 p-5">
               <SkeletonBlock className="h-5 w-44" />
               <SkeletonBlock className="mx-auto h-40 w-40 rounded-full" />
-              <div className="space-y-2">
-                <SkeletonBlock className="h-9 w-full rounded-lg" />
-                <SkeletonBlock className="h-9 w-full rounded-lg" />
-                <SkeletonBlock className="h-9 w-full rounded-lg" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="space-y-3 p-5">
-              <SkeletonBlock className="h-5 w-32" />
-              <SkeletonBlock className="h-44 w-full rounded-xl" />
+              <SkeletonBlock className="h-24 w-full rounded-xl" />
             </CardContent>
           </Card>
         </div>
@@ -208,30 +180,42 @@ function AiAssistantPlaceholderCard() {
 export function DashboardPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { year, month } = useAppState();
+  const { year, month, activeProfileId } = useAppState();
+  const { data: profiles = [] } = useProfiles(false);
+
   const [dateReference, setDateReference] =
     React.useState<DateReference>('due');
   const [includePending, setIncludePending] = React.useState<boolean>(true);
   const [breakdownOpen, setBreakdownOpen] = React.useState<boolean>(false);
   const [configOpen, setConfigOpen] = React.useState<boolean>(false);
+  const [customizeOpen, setCustomizeOpen] = React.useState<boolean>(false);
 
-  // Suporte a abertura direta via CommandPalette (?breakdown=1 ou ?balanceConfig=1)
+  // Suporte a abertura direta via CommandPalette (?breakdown=1, ?balanceConfig=1, ?customize=1)
   React.useEffect(() => {
     const params = new URLSearchParams(location.search);
     const wantsBreakdown = params.get('breakdown') === '1';
     const wantsConfig = params.get('balanceConfig') === '1';
+    const wantsCustomize = params.get('customize') === '1';
 
-    if (!wantsBreakdown && !wantsConfig) return;
+    if (!wantsBreakdown && !wantsConfig && !wantsCustomize) return;
 
     if (wantsBreakdown) {
       setConfigOpen(false);
+      setCustomizeOpen(false);
       setBreakdownOpen(true);
       params.delete('breakdown');
     }
     if (wantsConfig) {
       setBreakdownOpen(false);
+      setCustomizeOpen(false);
       setConfigOpen(true);
       params.delete('balanceConfig');
+    }
+    if (wantsCustomize) {
+      setBreakdownOpen(false);
+      setConfigOpen(false);
+      setCustomizeOpen(true);
+      params.delete('customize');
     }
 
     const nextSearch = params.toString();
@@ -240,6 +224,25 @@ export function DashboardPage() {
       { replace: true },
     );
   }, [location.pathname, location.search, navigate]);
+
+  const activeProfile = React.useMemo(() => {
+    if (profiles.length === 0) return null;
+    if (activeProfileId !== null) {
+      const found = profiles.find((p) => p.id === activeProfileId);
+      if (found) return found;
+    }
+    return profiles.find((p) => p.is_default) ?? profiles[0];
+  }, [activeProfileId, profiles]);
+
+  const resolvedLayout = React.useMemo(
+    () => resolveDashboardLayout(activeProfile?.preferences?.dashboard_layout),
+    [activeProfile?.preferences?.dashboard_layout],
+  );
+
+  const enabledWidgets = React.useMemo(
+    () => resolvedLayout.widgets.filter((w) => w.enabled),
+    [resolvedLayout.widgets],
+  );
 
   const { data, isLoading, isFetching, isError, error, refetch } = useDashboard(
     {
@@ -254,9 +257,62 @@ export function DashboardPage() {
   const dashboardTheme = getDomainTheme('dashboard');
   const resolvedBalanceConfig = data?.balance_config ?? DEFAULT_BALANCE_CONFIG;
 
+  const renderWidget = (widgetId: DashboardWidgetId) => {
+    if (!data) return null;
+    switch (widgetId) {
+      case 'overview_kpis':
+        return (
+          <OverviewKpisRow
+            kpis={data.kpis}
+            savingsSummary={data.savings_summary}
+            mode={resolvedLayout.overview_kpis_mode}
+          />
+        );
+      case 'cash_flow':
+        return <CashFlowCard data={data.cash_flow} year={year} month={month} />;
+      case 'monthly_savings':
+        return <MonthlySavingsGaugeCard data={data.savings_summary} />;
+      case 'category_ranking':
+        return (
+          <CategoryRankingCard
+            items={data.category_ranking}
+            totalCents={data.category_ranking_total_cents}
+            year={year}
+            month={month}
+            dateReference={dateReference}
+            includePending={includePending}
+          />
+        );
+      case 'recurrence_donut':
+        return <RecurrenceDonutCard data={data.expenses_by_recurrence} />;
+      case 'cards_totals':
+        return <CardsTotalsCard data={data.cards_totals} />;
+      case 'accounts_summary':
+        return (
+          <AccountsSummaryCard
+            accounts={data.accounts}
+            totals={data.accounts_totals}
+          />
+        );
+      case 'budgets_summary':
+        return (
+          <BudgetsSummaryCard
+            budgets={data.budgets}
+            todayMarkerPercent={data.today_marker_percent}
+          />
+        );
+      case 'expense_insights':
+        return <ExpenseInsightsCard data={data.expense_insights} />;
+      case 'ai_assistant_preview':
+        return <AiAssistantPlaceholderCard />;
+      default:
+        return null;
+    }
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5">
-      {/* Barra superior discreta com controles de referência e previsto */}
+      {/* Barra superior discreta com controles de referência, previsto e configuração do resumo */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <PageHeaderAccent domain="dashboard" />
@@ -322,6 +378,16 @@ export function DashboardPage() {
               Considerar previsto
             </Label>
           </div>
+
+          {/* Botão discreto Configurar resumo */}
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(true)}
+            className="inline-flex h-[34px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+            <span>Configurar resumo</span>
+          </button>
         </div>
       </div>
 
@@ -374,43 +440,33 @@ export function DashboardPage() {
             onOpenConfig={() => setConfigOpen(true)}
           />
 
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-            {/* Coluna Principal (8/12) */}
-            <div className="flex flex-col gap-5 xl:col-span-8">
-              {/* Seção Visão Geral (4 KPIs) */}
-              <OverviewKpisRow kpis={data.kpis} />
-
-              {/* Ranking de Categorias */}
-              <CategoryRankingCard
-                items={data.category_ranking}
-                totalCents={data.category_ranking_total_cents}
-                year={year}
-                month={month}
-                dateReference={dateReference}
-                includePending={includePending}
+          {/* Grid modular 12 colunas respeitando ordem, visibilidade e largura */}
+          {enabledWidgets.length === 0 ? (
+            <Card>
+              <EmptyState
+                domain="dashboard"
+                icon={<LayoutGrid className="h-5 w-5" />}
+                title="Nenhum bloco visível no resumo"
+                description="Todos os blocos do Dashboard estão ocultos no momento. Personalize o resumo para reativar os indicadores que deseja acompanhar."
+                actionLabel="Configurar resumo"
+                onAction={() => setCustomizeOpen(true)}
               />
-
-              {/* Tabela Resumo de Contas */}
-              <AccountsSummaryCard
-                accounts={data.accounts}
-                totals={data.accounts_totals}
-              />
+            </Card>
+          ) : (
+            <div className="grid grid-cols-12 gap-5">
+              {enabledWidgets.map((widget) => (
+                <div
+                  key={widget.id}
+                  className={cn(
+                    getWidgetSpanClass(widget.span),
+                    widget.id === 'ai_assistant_preview' && 'self-start',
+                  )}
+                >
+                  {renderWidget(widget.id)}
+                </div>
+              ))}
             </div>
-
-            {/* Coluna Direita (4/12) */}
-            <div className="flex flex-col gap-5 xl:col-span-4">
-              <AiAssistantPlaceholderCard />
-
-              <BudgetsSummaryCard
-                budgets={data.budgets}
-                todayMarkerPercent={data.today_marker_percent}
-              />
-
-              <RecurrenceDonutCard data={data.expenses_by_recurrence} />
-
-              <CashFlowCard data={data.cash_flow} />
-            </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -430,6 +486,13 @@ export function DashboardPage() {
         open={configOpen}
         onOpenChange={setConfigOpen}
         balanceConfig={resolvedBalanceConfig}
+      />
+
+      {/* Drawer de Configuração Modular do Resumo */}
+      <DashboardCustomizeDrawer
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        layout={resolvedLayout}
       />
     </div>
   );

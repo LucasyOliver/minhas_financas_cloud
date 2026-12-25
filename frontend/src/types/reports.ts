@@ -29,9 +29,74 @@ export interface RecurrenceBreakdownOut {
 
 export interface CashFlowPointOut {
   label: string;
+  month: string;
   income_cents: number;
   expense_cents: number;
   balance_cents: number;
+  net_cents: number;
+  effective_income_cents: number;
+  effective_expense_cents: number;
+  effective_net_cents: number;
+  projected_income_cents: number;
+  projected_expense_cents: number;
+  projected_net_cents: number;
+}
+
+export interface SavingsSummaryOut {
+  income_cents: number;
+  expense_cents: number;
+  saved_cents: number;
+  savings_rate_percent: number;
+  income_count: number;
+  expense_count: number;
+}
+
+export type DashboardCardInvoiceStatus =
+  | 'open'
+  | 'closed'
+  | 'partial'
+  | 'paid'
+  | 'none';
+
+export interface CardMiniSummaryOut {
+  id: number;
+  name: string;
+  brand: string;
+  institution: string;
+  icon: string;
+  color: string;
+  credit_limit_cents: number;
+  used_limit_cents: number;
+  available_limit_cents: number;
+  invoice_total_cents: number;
+  invoice_unpaid_cents: number;
+  invoice_status: DashboardCardInvoiceStatus;
+}
+
+export interface DashboardCardsTotalsOut {
+  active_cards_count: number;
+  total_limit_cents: number;
+  used_limit_cents: number;
+  available_limit_cents: number;
+  utilization_percent: number;
+  current_month_invoices_cents: number;
+  unpaid_invoices_cents: number;
+  cards: CardMiniSummaryOut[];
+}
+
+export interface ExpenseInsightsOut {
+  reference_date: string;
+  is_current_month: boolean;
+  today_cents: number;
+  yesterday_cents: number;
+  today_vs_yesterday_percent: number | null;
+  this_week_cents: number;
+  previous_week_cents: number;
+  this_week_vs_previous_percent: number | null;
+  this_month_cents: number;
+  previous_month_cents: number;
+  this_month_vs_previous_percent: number | null;
+  daily_average_cents: number;
 }
 
 export interface BalanceTimelineOut {
@@ -114,6 +179,9 @@ export interface DashboardOut {
   accounts_totals: AccountsTotalsOut;
   cash_flow: CashFlowPointOut[];
   transfers_summary: TransfersSummaryOut;
+  savings_summary: SavingsSummaryOut;
+  cards_totals: DashboardCardsTotalsOut;
+  expense_insights: ExpenseInsightsOut;
 }
 
 type int = number;

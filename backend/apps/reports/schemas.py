@@ -109,10 +109,18 @@ class RecurrenceBreakdownOut(Schema):
 
 
 class CashFlowPointOut(Schema):
+    month: str
     label: str
     income_cents: int
     expense_cents: int
     balance_cents: int
+    net_cents: int
+    effective_income_cents: int
+    effective_expense_cents: int
+    effective_net_cents: int
+    projected_income_cents: int
+    projected_expense_cents: int
+    projected_net_cents: int
 
 
 class BalanceTimelineOut(Schema):
@@ -177,6 +185,68 @@ class TransfersSummaryOut(Schema):
     neutral_transfer_cents: int
 
 
+CardMiniInvoiceStatus = Literal[
+    'open',
+    'closed',
+    'partial',
+    'paid',
+    'none',
+]
+
+
+class SavingsSummaryOut(Schema):
+    income_cents: int
+    expense_cents: int
+    saved_cents: int
+    savings_rate_percent: float
+    income_count: int
+    expense_count: int
+
+
+class CardMiniSummaryOut(Schema):
+    id: int
+    name: str
+    brand: str
+    institution: str
+    icon: str
+    color: str
+    credit_limit_cents: int
+    used_limit_cents: int
+    available_limit_cents: int
+    invoice_total_cents: int
+    invoice_unpaid_cents: int
+    invoice_status: CardMiniInvoiceStatus
+
+
+class DashboardCardsTotalsOut(Schema):
+    active_cards_count: int
+    total_limit_cents: int
+    used_limit_cents: int
+    available_limit_cents: int
+    utilization_percent: float
+    current_month_invoices_cents: int
+    unpaid_invoices_cents: int
+    cards: list[CardMiniSummaryOut]
+
+
+CardsTotalsOut = DashboardCardsTotalsOut
+
+
+class ExpenseInsightsOut(Schema):
+    reference_date: date
+    is_current_month: bool
+    today_cents: int
+    yesterday_cents: int
+    today_vs_yesterday_percent: float | None
+    this_week_cents: int
+    previous_week_cents: int
+    this_week_vs_previous_percent: float | None
+    this_month_cents: int
+    previous_month_cents: int
+    this_month_vs_previous_percent: float | None
+    daily_average_cents: int
+
+
 class DashboardOut(Schema):
     year: int
     month: int
@@ -195,6 +265,9 @@ class DashboardOut(Schema):
     accounts_totals: AccountsTotalsOut
     cash_flow: list[CashFlowPointOut]
     transfers_summary: TransfersSummaryOut
+    savings_summary: SavingsSummaryOut
+    cards_totals: DashboardCardsTotalsOut
+    expense_insights: ExpenseInsightsOut
 
 
 class AnalyticsOverviewOut(Schema):

@@ -32,7 +32,12 @@ const RESUMABLE_PATHS = new Set<string>([
   '/settings',
 ]);
 
-const ONE_SHOT_SEARCH_PARAMS = ['new', 'breakdown', 'balanceConfig'] as const;
+const ONE_SHOT_SEARCH_PARAMS = [
+  'new',
+  'breakdown',
+  'balanceConfig',
+  'customize',
+] as const;
 
 function sanitizeResumableRoute(pathname: string, search: string): string | null {
   if (!RESUMABLE_PATHS.has(pathname)) {

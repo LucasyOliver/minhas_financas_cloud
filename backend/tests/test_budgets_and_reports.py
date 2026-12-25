@@ -1294,10 +1294,18 @@ def test_dashboard_zero_previous_month_kpis_forecast_and_transfers_exclusion(
         'Jan',
     ]
     assert dash_jan['cash_flow'][-1] == {
+        'month': '2026-01',
         'label': 'Jan',
         'income_cents': 500000,
         'expense_cents': 250000,
         'balance_cents': 250000,
+        'net_cents': 250000,
+        'effective_income_cents': 500000,
+        'effective_expense_cents': 230000,
+        'effective_net_cents': 270000,
+        'projected_income_cents': 500000,
+        'projected_expense_cents': 250000,
+        'projected_net_cents': 250000,
     }
     assert dash_jan['transfers_summary'] == {
         'saved_cents': 40000,

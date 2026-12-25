@@ -5,6 +5,7 @@ from core.exceptions import DomainError
 from django.apps import apps as django_apps
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
+    Count,
     DateField,
     Exists,
     F,
@@ -14,12 +15,14 @@ from django.db.models import (
     Sum,
     Value,
 )
-from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
+from django.db.models.functions import Coalesce, ExtractMonth
 from django.utils import timezone
 
 from apps.accounts import services as accounts_services
 from apps.accounts.models import Account
 from apps.cards import services as cards_services
+from apps.cards.models import InvoiceStatus
+from apps.cards.schemas import CardsListOut
 from apps.categories.models import Category
 from apps.profiles import services as profile_services
 from apps.profiles.schemas import BalanceConfigOut
@@ -30,13 +33,17 @@ from apps.reports.schemas import (
     BalanceBreakdownOut,
     BalanceTimelineOut,
     BudgetEvaluatedOut,
+    CardMiniInvoiceStatus,
+    CardMiniSummaryOut,
     CashFlowPointOut,
     CategoryEvolutionOut,
     CategoryEvolutionPointOut,
     CategoryRankItemOut,
+    DashboardCardsTotalsOut,
     DashboardKpisOut,
     DashboardOut,
     EvolutionGranularity,
+    ExpenseInsightsOut,
     KpiMetricOut,
     RecurrenceBreakdownOut,
     ReportFilterIn,
@@ -46,6 +53,7 @@ from apps.reports.schemas import (
     SavedFilterIn,
     SavedFilterOut,
     SavedFilterPatchIn,
+    SavingsSummaryOut,
     SparklinePointOut,
     TransfersSummaryOut,
 )
@@ -332,13 +340,13 @@ def _aggregate_by_recurrence(
     )
 
 
-def _aggregate_income_expense_totals(
+def _aggregate_income_expense_summary(
     profile_id: int,
     date_start: date,
     date_end: date,
     date_reference: str = 'due',
     include_pending: bool = True,
-) -> tuple[int, int]:
+) -> tuple[int, int, int, int]:
     qs = _filtered_income_expense_qs(
         profile_id=profile_id,
         date_start=date_start,
@@ -356,8 +364,239 @@ def _aggregate_income_expense_totals(
             Sum('amount_cents', filter=Q(type=TransactionType.EXPENSE)),
             Value(0),
         ),
+        income_count=Count('id', filter=Q(type=TransactionType.INCOME)),
+        expense_count=Count('id', filter=Q(type=TransactionType.EXPENSE)),
     )
-    return int(agg['income_cents']), int(agg['expense_cents'])
+    return (
+        int(agg['income_cents']),
+        int(agg['expense_cents']),
+        int(agg['income_count']),
+        int(agg['expense_count']),
+    )
+
+
+def _build_savings_summary(
+    income_cents: int,
+    expense_cents: int,
+    income_count: int,
+    expense_count: int,
+) -> SavingsSummaryOut:
+    saved_cents = income_cents - expense_cents
+    savings_rate_percent = (
+        round((saved_cents / income_cents) * 100, 2)
+        if income_cents > 0
+        else 0.0
+    )
+    return SavingsSummaryOut(
+        income_cents=income_cents,
+        expense_cents=expense_cents,
+        saved_cents=saved_cents,
+        savings_rate_percent=savings_rate_percent,
+        income_count=income_count,
+        expense_count=expense_count,
+    )
+
+
+def _map_card_mini_invoice_status(
+    invoice_id: int | None,
+    status: str,
+    gross_cents: int,
+    refunds_cents: int,
+    net_due_cents: int,
+    paid_cents: int,
+) -> CardMiniInvoiceStatus:
+    if invoice_id is None:
+        return 'none'
+    if status == InvoiceStatus.PARTIALLY_PAID:
+        return 'partial'
+    if (
+        status == InvoiceStatus.OPEN
+        and gross_cents == 0
+        and refunds_cents == 0
+        and net_due_cents == 0
+        and paid_cents == 0
+    ):
+        return 'none'
+    if status in (
+        InvoiceStatus.OPEN,
+        InvoiceStatus.CLOSED,
+        InvoiceStatus.PAID,
+    ):
+        return status  # type: ignore[return-value]
+    return 'none'
+
+
+def _build_cards_totals(cards_curr: CardsListOut) -> DashboardCardsTotalsOut:
+    cards_mini: list[CardMiniSummaryOut] = []
+    for item in cards_curr.items:
+        inv = item.invoice
+        invoice_status = _map_card_mini_invoice_status(
+            invoice_id=inv.id,
+            status=inv.status,
+            gross_cents=inv.gross_cents,
+            refunds_cents=inv.refunds_cents,
+            net_due_cents=inv.net_due_cents,
+            paid_cents=inv.paid_cents,
+        )
+        cards_mini.append(
+            CardMiniSummaryOut(
+                id=item.id,
+                name=item.name,
+                brand=item.brand,
+                institution=item.institution or '',
+                icon=item.icon,
+                color=item.color,
+                credit_limit_cents=item.credit_limit_cents,
+                used_limit_cents=item.open_amount_cents,
+                available_limit_cents=item.available_limit_cents,
+                invoice_total_cents=inv.net_due_cents,
+                invoice_unpaid_cents=item.current_invoice_open_cents,
+                invoice_status=invoice_status,
+            )
+        )
+
+    total_limit_cents = sum(c.credit_limit_cents for c in cards_mini)
+    used_limit_cents = sum(c.used_limit_cents for c in cards_mini)
+    available_limit_cents = max(0, total_limit_cents - used_limit_cents)
+    utilization_percent = (
+        round((used_limit_cents / total_limit_cents) * 100, 2)
+        if total_limit_cents > 0
+        else 0.0
+    )
+    current_month_invoices_cents = sum(
+        c.invoice_total_cents for c in cards_mini
+    )
+    unpaid_invoices_cents = sum(c.invoice_unpaid_cents for c in cards_mini)
+
+    return DashboardCardsTotalsOut(
+        active_cards_count=len(cards_mini),
+        total_limit_cents=total_limit_cents,
+        used_limit_cents=used_limit_cents,
+        available_limit_cents=available_limit_cents,
+        utilization_percent=utilization_percent,
+        current_month_invoices_cents=current_month_invoices_cents,
+        unpaid_invoices_cents=unpaid_invoices_cents,
+        cards=cards_mini,
+    )
+
+
+def _build_expense_insights(
+    profile_id: int,
+    year: int,
+    month: int,
+    date_reference: str = 'due',
+    include_pending: bool = True,
+) -> ExpenseInsightsOut:
+    today = timezone.localdate()
+    month_start, month_end = _month_bounds(year, month)
+    is_current_month = year == today.year and month == today.month
+    reference_date = today if is_current_month else month_end
+    yesterday = reference_date - timedelta(days=1)
+
+    this_week_start = reference_date - timedelta(days=reference_date.weekday())
+    this_week_end = this_week_start + timedelta(days=6)
+    prev_week_start = this_week_start - timedelta(days=7)
+    prev_week_end = this_week_start - timedelta(days=1)
+
+    prev_year, prev_month = _add_months(year, month, -1)
+    prev_start, prev_end = _month_bounds(prev_year, prev_month)
+
+    window_start = min(prev_start, prev_week_start, yesterday)
+    window_end = max(month_end, this_week_end)
+
+    qs = _filtered_income_expense_qs(
+        profile_id=profile_id,
+        date_start=window_start,
+        date_end=window_end,
+        tx_types=(TransactionType.EXPENSE,),
+        date_reference=date_reference,
+        include_pending=include_pending,
+        exclude_ignored=True,
+    )
+    agg = qs.aggregate(
+        today_cents=Coalesce(
+            Sum('amount_cents', filter=Q(ref_date=reference_date)),
+            Value(0),
+        ),
+        yesterday_cents=Coalesce(
+            Sum('amount_cents', filter=Q(ref_date=yesterday)),
+            Value(0),
+        ),
+        this_week_cents=Coalesce(
+            Sum(
+                'amount_cents',
+                filter=Q(
+                    ref_date__gte=this_week_start,
+                    ref_date__lte=this_week_end,
+                ),
+            ),
+            Value(0),
+        ),
+        previous_week_cents=Coalesce(
+            Sum(
+                'amount_cents',
+                filter=Q(
+                    ref_date__gte=prev_week_start,
+                    ref_date__lte=prev_week_end,
+                ),
+            ),
+            Value(0),
+        ),
+        this_month_cents=Coalesce(
+            Sum(
+                'amount_cents',
+                filter=Q(
+                    ref_date__gte=month_start,
+                    ref_date__lte=month_end,
+                ),
+            ),
+            Value(0),
+        ),
+        previous_month_cents=Coalesce(
+            Sum(
+                'amount_cents',
+                filter=Q(
+                    ref_date__gte=prev_start,
+                    ref_date__lte=prev_end,
+                ),
+            ),
+            Value(0),
+        ),
+    )
+
+    today_cents = int(agg['today_cents'])
+    yesterday_cents = int(agg['yesterday_cents'])
+    this_week_cents = int(agg['this_week_cents'])
+    previous_week_cents = int(agg['previous_week_cents'])
+    this_month_cents = int(agg['this_month_cents'])
+    previous_month_cents = int(agg['previous_month_cents'])
+
+    elapsed_days = reference_date.day
+    daily_average_cents = round(this_month_cents / elapsed_days)
+
+    return ExpenseInsightsOut(
+        reference_date=reference_date,
+        is_current_month=is_current_month,
+        today_cents=today_cents,
+        yesterday_cents=yesterday_cents,
+        today_vs_yesterday_percent=_calc_vs_previous_percent(
+            today_cents,
+            yesterday_cents,
+        ),
+        this_week_cents=this_week_cents,
+        previous_week_cents=previous_week_cents,
+        this_week_vs_previous_percent=_calc_vs_previous_percent(
+            this_week_cents,
+            previous_week_cents,
+        ),
+        this_month_cents=this_month_cents,
+        previous_month_cents=previous_month_cents,
+        this_month_vs_previous_percent=_calc_vs_previous_percent(
+            this_month_cents,
+            previous_month_cents,
+        ),
+        daily_average_cents=daily_average_cents,
+    )
 
 
 def _build_cash_flow_6_months(
@@ -367,53 +606,104 @@ def _build_cash_flow_6_months(
     date_reference: str = 'due',
     include_pending: bool = True,
 ) -> list[CashFlowPointOut]:
+    _validate_date_reference(date_reference)
     months = [_add_months(year, month, offset) for offset in range(-5, 1)]
-    first_year, first_month = months[0]
-    range_start = date(first_year, first_month, 1)
+    month_starts = [date(y, m, 1) for y, m in months]
+    range_start = month_starts[0]
     _, range_end = _month_bounds(year, month)
 
-    qs = _filtered_income_expense_qs(
-        profile_id=profile_id,
-        date_start=range_start,
-        date_end=range_end,
-        tx_types=(TransactionType.INCOME, TransactionType.EXPENSE),
-        date_reference=date_reference,
-        include_pending=include_pending,
-    )
-    rows = (
-        qs.annotate(
-            ref_year=ExtractYear('ref_date'),
-            ref_month=ExtractMonth('ref_date'),
+    if date_reference == 'transaction':
+        ref_col = 'date_transaction'
+    elif date_reference == 'effective':
+        ref_col = 'COALESCE(date_effective, date_due)'
+    else:
+        ref_col = 'date_due'
+
+    sql = f"""
+        WITH scoped AS (
+            SELECT
+                type,
+                is_effective,
+                amount_cents,
+                CASE
+                    WHEN {ref_col} < %s THEN 0
+                    WHEN {ref_col} < %s THEN 1
+                    WHEN {ref_col} < %s THEN 2
+                    WHEN {ref_col} < %s THEN 3
+                    WHEN {ref_col} < %s THEN 4
+                    ELSE 5
+                END AS bucket_idx
+            FROM transactions
+            WHERE profile_id = %s
+              AND type IN ('income', 'expense')
+              AND ignore_in_totals = FALSE
+              AND {ref_col} >= %s
+              AND {ref_col} <= %s
         )
-        .values('ref_year', 'ref_month')
-        .annotate(
-            income_cents=Coalesce(
-                Sum('amount_cents', filter=Q(type=TransactionType.INCOME)),
-                Value(0),
-            ),
-            expense_cents=Coalesce(
-                Sum('amount_cents', filter=Q(type=TransactionType.EXPENSE)),
-                Value(0),
-            ),
-        )
-    )
-    totals_by_ym: dict[tuple[int, int], tuple[int, int]] = {
-        (int(row['ref_year']), int(row['ref_month'])): (
-            int(row['income_cents']),
-            int(row['expense_cents']),
+        SELECT
+            bucket_idx,
+            COALESCE(SUM(CASE
+                WHEN type = 'income' AND is_effective = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN type = 'expense' AND is_effective = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN type = 'income'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN type = 'expense'
+                THEN amount_cents ELSE 0 END), 0)
+        FROM scoped
+        GROUP BY bucket_idx
+    """
+    params: list[int | str] = [
+        month_starts[1].isoformat(),
+        month_starts[2].isoformat(),
+        month_starts[3].isoformat(),
+        month_starts[4].isoformat(),
+        month_starts[5].isoformat(),
+        profile_id,
+        range_start.isoformat(),
+        range_end.isoformat(),
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+
+    totals_by_idx: dict[int, tuple[int, int, int, int]] = {
+        int(row[0]): (
+            int(row[1]),
+            int(row[2]),
+            int(row[3]),
+            int(row[4]),
         )
         for row in rows
     }
 
     points: list[CashFlowPointOut] = []
-    for y, m in months:
-        income_cents, expense_cents = totals_by_ym.get((y, m), (0, 0))
+    for idx, (y, m) in enumerate(months):
+        eff_inc, eff_exp, proj_inc, proj_exp = totals_by_idx.get(
+            idx,
+            (0, 0, 0, 0),
+        )
+        income_cents = proj_inc if include_pending else eff_inc
+        expense_cents = proj_exp if include_pending else eff_exp
+        net_cents = income_cents - expense_cents
         points.append(
             CashFlowPointOut(
+                month=f'{y:04d}-{m:02d}',
                 label=MONTH_LABELS_PT_BR[m],
                 income_cents=income_cents,
                 expense_cents=expense_cents,
-                balance_cents=income_cents - expense_cents,
+                balance_cents=net_cents,
+                net_cents=net_cents,
+                effective_income_cents=eff_inc,
+                effective_expense_cents=eff_exp,
+                effective_net_cents=eff_inc - eff_exp,
+                projected_income_cents=proj_inc,
+                projected_expense_cents=proj_exp,
+                projected_net_cents=proj_inc - proj_exp,
             )
         )
     return points
@@ -1149,7 +1439,6 @@ def get_dashboard(
     )
 
     prev_year, prev_month = _add_months(resolved_year, resolved_month, -1)
-    prev_start, prev_end = _month_bounds(prev_year, prev_month)
 
     accounts_curr = accounts_services.list_accounts(
         profile_id=profile_id,
@@ -1165,38 +1454,37 @@ def get_dashboard(
     )
 
     if prev_year >= 2000:
-        accounts_prev = accounts_services.list_accounts(
-            profile_id=profile_id,
-            year=prev_year,
-            month=prev_month,
-            include_archived=False,
-        )
         cards_prev = cards_services.list_cards(
             profile_id=profile_id,
             year=prev_year,
             month=prev_month,
             include_archived=False,
         )
-        prev_accounts_balance = accounts_prev.totals.current_balance_cents
         prev_invoices_total = cards_prev.totals.total_invoices_cents
     else:
-        prev_accounts_balance = 0
         prev_invoices_total = 0
 
-    curr_received, curr_spent = _aggregate_income_expense_totals(
+    (
+        curr_received,
+        curr_spent,
+        curr_income_count,
+        curr_expense_count,
+    ) = _aggregate_income_expense_summary(
         profile_id=profile_id,
         date_start=month_start,
         date_end=month_end,
         date_reference=date_reference,
         include_pending=include_pending,
     )
-    prev_received, prev_spent = _aggregate_income_expense_totals(
+    cash_flow = _build_cash_flow_6_months(
         profile_id=profile_id,
-        date_start=prev_start,
-        date_end=prev_end,
+        year=resolved_year,
+        month=resolved_month,
         date_reference=date_reference,
         include_pending=include_pending,
     )
+    prev_received = cash_flow[-2].income_cents
+    prev_spent = cash_flow[-2].expense_cents
 
     prefs = profile_services.get_profile_preferences(profile_id)
     balance_config = prefs.balance_config
@@ -1206,6 +1494,7 @@ def get_dashboard(
         for acc in accounts_curr.items
         if acc.include_in_balance
     )
+    prev_accounts_balance = opening_cents if prev_year >= 2000 else 0
     included_initial_cents = sum(
         acc.initial_balance_cents
         for acc in accounts_curr.items
@@ -1334,14 +1623,6 @@ def get_dashboard(
         include_pending=include_pending,
     )
 
-    cash_flow = _build_cash_flow_6_months(
-        profile_id=profile_id,
-        year=resolved_year,
-        month=resolved_month,
-        date_reference=date_reference,
-        include_pending=include_pending,
-    )
-
     transfers_raw = accounts_services.get_transfers_summary(
         profile_id=profile_id,
         date_start=month_start,
@@ -1353,6 +1634,21 @@ def get_dashboard(
         saved_cents=transfers_raw['saved_cents'],
         withdrawal_cents=transfers_raw['withdrawal_cents'],
         neutral_transfer_cents=transfers_raw['neutral_transfer_cents'],
+    )
+
+    savings_summary = _build_savings_summary(
+        income_cents=curr_received,
+        expense_cents=curr_spent,
+        income_count=curr_income_count,
+        expense_count=curr_expense_count,
+    )
+    cards_totals = _build_cards_totals(cards_curr)
+    expense_insights = _build_expense_insights(
+        profile_id=profile_id,
+        year=resolved_year,
+        month=resolved_month,
+        date_reference=date_reference,
+        include_pending=include_pending,
     )
 
     return DashboardOut(
@@ -1373,6 +1669,9 @@ def get_dashboard(
         accounts_totals=accounts_curr.totals,
         cash_flow=cash_flow,
         transfers_summary=transfers_summary,
+        savings_summary=savings_summary,
+        cards_totals=cards_totals,
+        expense_insights=expense_insights,
     )
 
 

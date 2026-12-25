@@ -1,11 +1,12 @@
+import * as React from 'react';
 import { MoreHorizontal, TrendingUp } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  Line,
   ResponsiveContainer,
+  Scatter,
   Tooltip,
   XAxis,
   YAxis,
@@ -26,6 +27,13 @@ import type { CashFlowPointOut } from '@/types/reports';
 
 interface CashFlowCardProps {
   data: CashFlowPointOut[];
+  year?: number;
+  month?: number;
+}
+
+interface CashFlowChartPoint extends CashFlowPointOut {
+  projected_income_marker: number | null;
+  projected_expense_marker: number | null;
 }
 
 function formatYAxisTick(cents: number): string {
@@ -46,55 +54,142 @@ function formatYAxisTick(cents: number): string {
   return `${sign}${abs.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`;
 }
 
+interface DiamondShapeProps {
+  cx?: number;
+  cy?: number;
+  payload?: CashFlowChartPoint;
+}
+
+function createDiamondShape(
+  markerKey: 'projected_income_marker' | 'projected_expense_marker',
+  dx: number,
+  strokeColor: string,
+  innerFill: string,
+) {
+  return function ProjectedDiamondShape(
+    rawProps: unknown,
+  ): React.ReactElement<SVGElement> {
+    const props = (rawProps ?? {}) as DiamondShapeProps;
+    const { cx, cy, payload } = props;
+    const rawValue = payload?.[markerKey];
+    if (
+      typeof cx !== 'number' ||
+      typeof cy !== 'number' ||
+      !Number.isFinite(cx) ||
+      !Number.isFinite(cy) ||
+      typeof rawValue !== 'number' ||
+      rawValue <= 0
+    ) {
+      return <g />;
+    }
+
+    const x = cx + dx;
+    const y = cy;
+    const r = 5.5;
+    const points = `${x},${y - r} ${x + r},${y} ${x},${y + r} ${x - r},${y}`;
+
+    return (
+      <polygon
+        points={points}
+        fill={innerFill}
+        stroke={strokeColor}
+        strokeWidth={2}
+      />
+    );
+  };
+}
+
 interface CashFlowTooltipProps {
   active?: boolean;
-  label?: string;
   payload?: Array<{
-    dataKey: string;
-    name: string;
-    value: number;
-    color: string;
+    payload?: CashFlowChartPoint;
   }>;
   privacyMode: boolean;
 }
 
 function CashFlowTooltip({
   active,
-  label,
   payload,
   privacyMode,
 }: CashFlowTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0]?.payload;
+  if (!point) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-900">
-      <p className="mb-1.5 font-semibold text-slate-900 dark:text-slate-100">
-        {label}
+    <div className="min-w-[235px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-900">
+      <p className="mb-2 font-semibold text-slate-900 dark:text-slate-100">
+        {point.label}
       </p>
-      <div className="space-y-1">
-        {payload.map((entry) => (
-          <div
-            key={entry.dataKey}
-            className="flex items-center justify-between gap-4"
-          >
-            <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <span
-                className="h-2 w-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color }}
-              />
-              <span>{entry.name}</span>
-            </span>
-            <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatMoneyMasked(Number(entry.value ?? 0), privacyMode)}
-            </span>
-          </div>
-        ))}
+
+      <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-1.5">
+        <span />
+        <span className="text-right text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+          Consolidado
+        </span>
+        <span className="text-right text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+          ◇ Previsto
+        </span>
+
+        {/* Entradas */}
+        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <span className="h-2 w-2 shrink-0 rounded-xs bg-emerald-500" />
+          <span>Entradas</span>
+        </span>
+        <span className="text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+          {formatMoneyMasked(point.effective_income_cents, privacyMode)}
+        </span>
+        <span className="text-right font-medium tabular-nums text-slate-700 dark:text-slate-200">
+          {formatMoneyMasked(point.projected_income_cents, privacyMode)}
+        </span>
+
+        {/* Saídas */}
+        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <span className="h-2 w-2 shrink-0 rounded-xs bg-red-500" />
+          <span>Saídas</span>
+        </span>
+        <span className="text-right font-semibold tabular-nums text-red-600 dark:text-red-400">
+          {formatMoneyMasked(point.effective_expense_cents, privacyMode)}
+        </span>
+        <span className="text-right font-medium tabular-nums text-slate-700 dark:text-slate-200">
+          {formatMoneyMasked(point.projected_expense_cents, privacyMode)}
+        </span>
+
+        <div className="col-span-3 my-0.5 border-t border-slate-100 dark:border-slate-800" />
+
+        {/* Balanço */}
+        <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />
+          <span>Balanço</span>
+        </span>
+        <span
+          className={
+            privacyMode
+              ? 'text-right font-semibold tabular-nums text-slate-600 dark:text-slate-300'
+              : point.effective_net_cents < 0
+                ? 'text-right font-semibold tabular-nums text-red-600 dark:text-red-400'
+                : 'text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400'
+          }
+        >
+          {formatMoneyMasked(point.effective_net_cents, privacyMode)}
+        </span>
+        <span
+          className={
+            privacyMode
+              ? 'text-right font-medium tabular-nums text-slate-600 dark:text-slate-300'
+              : point.projected_net_cents < 0
+                ? 'text-right font-medium tabular-nums text-red-600 dark:text-red-400'
+                : 'text-right font-medium tabular-nums text-emerald-600 dark:text-emerald-400'
+          }
+        >
+          {formatMoneyMasked(point.projected_net_cents, privacyMode)}
+        </span>
       </div>
     </div>
   );
 }
 
-export function CashFlowCard({ data }: CashFlowCardProps) {
+export function CashFlowCard({ data, year, month }: CashFlowCardProps) {
   const navigate = useNavigate();
   const { theme, privacyMode } = useAppState();
   const isDark = theme === 'dark';
@@ -105,18 +200,74 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
       (pt) =>
         pt.income_cents !== 0 ||
         pt.expense_cents !== 0 ||
-        pt.balance_cents !== 0,
+        pt.balance_cents !== 0 ||
+        pt.effective_income_cents !== 0 ||
+        pt.effective_expense_cents !== 0 ||
+        pt.projected_income_cents !== 0 ||
+        pt.projected_expense_cents !== 0,
     );
 
-  const periodIncomeCents = data.reduce((sum, pt) => sum + pt.income_cents, 0);
-  const periodExpenseCents = data.reduce(
-    (sum, pt) => sum + pt.expense_cents,
-    0,
+  const chartData = React.useMemo<CashFlowChartPoint[]>(
+    () =>
+      data.map((pt) => ({
+        ...pt,
+        projected_income_marker:
+          pt.projected_income_cents > 0 ? pt.projected_income_cents : null,
+        projected_expense_marker:
+          pt.projected_expense_cents > 0 ? pt.projected_expense_cents : null,
+      })),
+    [data],
   );
-  const periodBalanceCents = periodIncomeCents - periodExpenseCents;
+
+  const selectedPoint = React.useMemo<CashFlowPointOut | null>(() => {
+    if (data.length === 0) return null;
+    if (year !== undefined && month !== undefined) {
+      const targetMonth = `${year}-${String(month).padStart(2, '0')}`;
+      const match = data.find((pt) => pt.month === targetMonth);
+      if (match) return match;
+    }
+    return data[data.length - 1];
+  }, [data, month, year]);
+
+  const yDomain = React.useMemo<[number, number] | [number, 'auto']>(() => {
+    let maxVal = 0;
+    for (const pt of data) {
+      maxVal = Math.max(
+        maxVal,
+        pt.effective_income_cents,
+        pt.effective_expense_cents,
+        pt.projected_income_cents,
+        pt.projected_expense_cents,
+      );
+    }
+    if (maxVal <= 0) return [0, 'auto'];
+    return [0, Math.ceil(maxVal * 1.12)];
+  }, [data]);
+
+  const incomeDiamondShape = React.useMemo(
+    () =>
+      createDiamondShape(
+        'projected_income_marker',
+        -9,
+        isDark ? '#34D399' : '#059669',
+        isDark ? '#0F172A' : '#FFFFFF',
+      ),
+    [isDark],
+  );
+
+  const expenseDiamondShape = React.useMemo(
+    () =>
+      createDiamondShape(
+        'projected_expense_marker',
+        9,
+        isDark ? '#F87171' : '#DC2626',
+        isDark ? '#0F172A' : '#FFFFFF',
+      ),
+    [isDark],
+  );
 
   return (
-    <Card>
+    <Card className="flex h-full flex-col">
       <CardHeader className="pb-2">
         <CardTitle>Fluxo de caixa</CardTitle>
         <Button
@@ -131,7 +282,7 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
         </Button>
       </CardHeader>
 
-      <CardContent className="space-y-3 pt-1">
+      <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-1">
         {!hasData ? (
           <EmptyState
             compact
@@ -142,58 +293,55 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
           />
         ) : (
           <>
-            <SubCard className="grid grid-cols-3 gap-2 px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <span className="h-2 w-2 shrink-0 rounded-xs bg-emerald-500" />
-                  <span className="truncate">Receitas</span>
-                </p>
-                <MoneyValue
-                  cents={periodIncomeCents}
-                  size="xs"
-                  tone="income"
-                  className="mt-0.5 max-w-full truncate"
-                />
+            {/* Legenda limpa Consolidado vs Previsto */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-3.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-xs bg-emerald-500" />
+                  <span>Entradas</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-xs bg-red-500" />
+                  <span>Saídas</span>
+                </span>
+                <span
+                  className="inline-flex items-center gap-1.5"
+                  title="Marcador losango indica o valor previsto (efetivado + pendente)"
+                >
+                  <svg
+                    viewBox="0 0 12 12"
+                    className="h-3 w-3 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      points="6,1 11,6 6,11 1,6"
+                      className="fill-[var(--surface-card)] stroke-slate-600 dark:stroke-slate-300"
+                      strokeWidth="1.75"
+                    />
+                  </svg>
+                  <span>◇ Previsto</span>
+                </span>
               </div>
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <span className="h-2 w-2 shrink-0 rounded-xs bg-red-500" />
-                  <span className="truncate">Despesas</span>
-                </p>
-                <MoneyValue
-                  cents={periodExpenseCents}
-                  size="xs"
-                  tone="expense"
-                  className="mt-0.5 max-w-full truncate"
-                />
-              </div>
-              <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <span className="h-0.5 w-2.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
-                  <span className="truncate">Saldo</span>
-                </p>
-                <MoneyValue
-                  cents={periodBalanceCents}
-                  size="xs"
-                  tone="balance"
-                  className="mt-0.5 max-w-full truncate"
-                />
-              </div>
-            </SubCard>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                Últimos {data.length} meses
+              </span>
+            </div>
 
-            <div className="h-[190px] w-full">
+            {/* Gráfico ComposedChart: Barras Consolidado + Losangos Previsto */}
+            <div className="h-[205px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
-                  data={data}
+                  data={chartData}
+                  barGap={4}
                   margin={{
-                    top: 6,
-                    right: 6,
-                    left: privacyMode ? 4 : -16,
+                    top: 12,
+                    right: 8,
+                    left: privacyMode ? 4 : -14,
                     bottom: 0,
                   }}
                 >
                   <CartesianGrid
-                    strokeDasharray="3 3"
+                    strokeDasharray="3 4"
                     vertical={false}
                     stroke={isDark ? '#1E293B' : '#E2E8F0'}
                   />
@@ -209,7 +357,9 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
                   <YAxis
                     axisLine={false}
                     tickLine={false}
+                    domain={yDomain}
                     width={privacyMode ? 58 : 48}
+                    padding={{ top: 10 }}
                     tickFormatter={(val: number) =>
                       privacyMode
                         ? formatMoneyMasked(val, true)
@@ -229,38 +379,127 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
                     }}
                   />
                   <Bar
-                    dataKey="income_cents"
-                    name="Receitas"
+                    dataKey="effective_income_cents"
+                    name="Entradas"
                     fill="#10B981"
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={14}
+                    barSize={14}
                     isAnimationActive={false}
                   />
                   <Bar
-                    dataKey="expense_cents"
-                    name="Despesas"
+                    dataKey="effective_expense_cents"
+                    name="Saídas"
                     fill="#EF4444"
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={14}
+                    barSize={14}
                     isAnimationActive={false}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="balance_cents"
-                    name="Saldo"
-                    stroke={isDark ? '#60A5FA' : '#2563EB'}
-                    strokeWidth={2}
-                    dot={{
-                      r: 3,
-                      fill: isDark ? '#60A5FA' : '#2563EB',
-                      strokeWidth: 0,
-                    }}
-                    activeDot={{ r: 5 }}
+                  <Scatter
+                    dataKey="projected_income_marker"
+                    name="Entradas previstas"
+                    fill="#10B981"
+                    shape={incomeDiamondShape}
+                    isAnimationActive={false}
+                  />
+                  <Scatter
+                    dataKey="projected_expense_marker"
+                    name="Saídas previstas"
+                    fill="#EF4444"
+                    shape={expenseDiamondShape}
                     isAnimationActive={false}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
+
+            {/* Mini-tabela resumo do mês selecionado */}
+            {selectedPoint && (
+              <SubCard className="px-3.5 py-2.5">
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-hairline)] text-[11px] text-[var(--text-secondary)]">
+                      <th className="pb-1.5 text-left font-medium">
+                        Resumo ({selectedPoint.label})
+                      </th>
+                      <th className="px-2 pb-1.5 text-right font-medium">
+                        Consolidado
+                      </th>
+                      <th className="pb-1.5 pl-2 text-right font-medium">
+                        ◇ Previsto
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    <tr>
+                      <td className="py-1.5 text-slate-700 dark:text-slate-200">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <span className="h-2 w-2 shrink-0 rounded-xs bg-emerald-500" />
+                          Entradas
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.effective_income_cents}
+                          size="xs"
+                          tone="income"
+                        />
+                      </td>
+                      <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.projected_income_cents}
+                          size="xs"
+                          tone="income"
+                        />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 text-slate-700 dark:text-slate-200">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <span className="h-2 w-2 shrink-0 rounded-xs bg-red-500" />
+                          Saídas
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.effective_expense_cents}
+                          size="xs"
+                          tone="expense"
+                        />
+                      </td>
+                      <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.projected_expense_cents}
+                          size="xs"
+                          tone="expense"
+                        />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="pt-1.5 text-slate-800 dark:text-slate-100">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />
+                          Balanço
+                        </span>
+                      </td>
+                      <td className="px-2 pt-1.5 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.effective_net_cents}
+                          size="xs"
+                          tone="auto"
+                        />
+                      </td>
+                      <td className="pt-1.5 pl-2 text-right whitespace-nowrap">
+                        <MoneyValue
+                          cents={selectedPoint.projected_net_cents}
+                          size="xs"
+                          tone="auto"
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </SubCard>
+            )}
           </>
         )}
       </CardContent>
