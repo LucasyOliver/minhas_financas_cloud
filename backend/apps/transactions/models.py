@@ -90,6 +90,7 @@ class RecurrenceRule(models.Model):
     total_installments = models.PositiveIntegerField(null=True, blank=True)
     start_installment = models.PositiveIntegerField(default=1)
     is_active = models.BooleanField(default=True)
+    ignore_in_totals = models.BooleanField(default=False)
     notes = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -234,6 +235,7 @@ class Transaction(models.Model):
     installment_number = models.PositiveIntegerField(null=True, blank=True)
     installment_total = models.PositiveIntegerField(null=True, blank=True)
     is_recurrence_override = models.BooleanField(default=False)
+    ignore_in_totals = models.BooleanField(default=False)
 
     notes = models.TextField(null=True, blank=True)
     attachment_path = models.CharField(max_length=500, null=True, blank=True)

@@ -1,5 +1,11 @@
 import { apiRequest } from '@/api/client';
-import type { ProfileIn, ProfileOut, ProfilePatchIn } from '@/types/profiles';
+import type {
+  ProfileIn,
+  ProfileOut,
+  ProfilePatchIn,
+  ProfilePreferencesOut,
+  ProfilePreferencesPatchIn,
+} from '@/types/profiles';
 
 export const profilesApi = {
   list: (includeArchived = false) =>
@@ -15,6 +21,12 @@ export const profilesApi = {
 
   update: (profileId: number, payload: ProfilePatchIn) =>
     apiRequest<ProfileOut>(`/profiles/${profileId}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  updatePreferences: (profileId: number, payload: ProfilePreferencesPatchIn) =>
+    apiRequest<ProfilePreferencesOut>(`/profiles/${profileId}/preferences`, {
       method: 'PATCH',
       body: payload,
     }),

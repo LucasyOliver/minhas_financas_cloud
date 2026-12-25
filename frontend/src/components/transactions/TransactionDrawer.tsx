@@ -162,6 +162,7 @@ export function TransactionDrawer({
   const [dateEffective, setDateEffective] = React.useState(getTodayISO);
   const [selectedTagIds, setSelectedTagIds] = React.useState<number[]>([]);
   const [notes, setNotes] = React.useState('');
+  const [ignoreInTotals, setIgnoreInTotals] = React.useState(false);
 
   // Recurrence fields (creation only)
   const [recurrenceType, setRecurrenceType] =
@@ -255,6 +256,7 @@ export function TransactionDrawer({
       );
       setSelectedTagIds(editingTransaction.tags.map((t) => t.id));
       setNotes(editingTransaction.notes ?? '');
+      setIgnoreInTotals(editingTransaction.ignore_in_totals ?? false);
       setRecurrenceType(editingTransaction.recurrence_type);
       setHasAttachment(editingTransaction.has_attachment);
       setAttachmentFilename(editingTransaction.attachment_filename);
@@ -278,6 +280,7 @@ export function TransactionDrawer({
       setDateEffective(today);
       setSelectedTagIds([]);
       setNotes('');
+      setIgnoreInTotals(false);
       setRecurrenceType('variable');
       setFrequency('monthly');
       setIntervalCount('1');
@@ -534,6 +537,7 @@ export function TransactionDrawer({
         category_id: isTransfer || isInvoicePayment ? null : parsedCategoryId,
         tag_ids: selectedTagIds,
         notes: notes.trim() || null,
+        ignore_in_totals: ignoreInTotals,
       };
 
       if (isRecurringEdit) {
@@ -575,6 +579,7 @@ export function TransactionDrawer({
       tag_ids: selectedTagIds,
       recurrence_type: recurrenceType,
       notes: notes.trim() || null,
+      ignore_in_totals: ignoreInTotals,
     };
 
     if (recurrenceType === 'fixed') {
@@ -657,6 +662,7 @@ export function TransactionDrawer({
     editingTransaction,
     selectedTagIds,
     notes,
+    ignoreInTotals,
     isRecurringEdit,
     updateMutation,
     onOpenChange,
@@ -1394,6 +1400,30 @@ export function TransactionDrawer({
               </div>
             )}
           </div>
+
+          {/* Ignorar nos totais */}
+          {!isInvoicePayment && (
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+              <div className="min-w-0">
+                <Label
+                  htmlFor="tx-ignore-in-totals"
+                  className="cursor-pointer select-none text-xs font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  Ignorar nos totais
+                </Label>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Mantém no saldo da conta, mas não soma nos totais/gráficos
+                </p>
+              </div>
+              <div className="pt-0.5">
+                <Switch
+                  id="tx-ignore-in-totals"
+                  checked={ignoreInTotals}
+                  onCheckedChange={setIgnoreInTotals}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Notes */}
           <div>

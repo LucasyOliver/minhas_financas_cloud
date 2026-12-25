@@ -32,7 +32,7 @@ const RESUMABLE_PATHS = new Set<string>([
   '/settings',
 ]);
 
-const ONE_SHOT_SEARCH_PARAMS = ['new'] as const;
+const ONE_SHOT_SEARCH_PARAMS = ['new', 'breakdown', 'balanceConfig'] as const;
 
 function sanitizeResumableRoute(pathname: string, search: string): string | null {
   if (!RESUMABLE_PATHS.has(pathname)) {
@@ -71,6 +71,7 @@ export function AppShell() {
   const {
     activeProfileId,
     setActiveProfileId,
+    setShowPercentagesInPrivacy,
     setSearchQuery,
     transactionDrawerOpen,
     transactionDrawerType,
@@ -80,6 +81,7 @@ export function AppShell() {
   } = useAppState();
   const { data: profiles } = useProfiles(false);
   const { data: syncStatus } = useSyncStatus();
+  const lastSyncedPrivacyPrefRef = React.useRef<string | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] =
     React.useState<boolean>(false);
@@ -140,6 +142,23 @@ export function AppShell() {
       setActiveProfileId(fallback.id);
     }
   }, [profiles, activeProfileId, setActiveProfileId]);
+
+  // Keep appStore.showPercentagesInPrivacy synced with active profile preferences
+  React.useEffect(() => {
+    if (!profiles || profiles.length === 0 || activeProfileId === null) {
+      return;
+    }
+    const activeProfile = profiles.find((p) => p.id === activeProfileId);
+    if (!activeProfile?.preferences) {
+      return;
+    }
+    const prefVal = activeProfile.preferences.show_percentages_in_privacy;
+    const syncKey = `${activeProfile.id}:${String(prefVal)}`;
+    if (lastSyncedPrivacyPrefRef.current !== syncKey) {
+      lastSyncedPrivacyPrefRef.current = syncKey;
+      setShowPercentagesInPrivacy(prefVal);
+    }
+  }, [profiles, activeProfileId, setShowPercentagesInPrivacy]);
 
   // Reset contextual search when navigating to another page
   React.useEffect(() => {

@@ -29,6 +29,7 @@ class RecurrenceRuleAdmin(admin.ModelAdmin):
         'start_date',
         'end_date',
         'is_active',
+        'ignore_in_totals',
         'created_at',
     )
     list_filter = (
@@ -37,6 +38,7 @@ class RecurrenceRuleAdmin(admin.ModelAdmin):
         'transaction_type',
         'frequency',
         'is_active',
+        'ignore_in_totals',
     )
     search_fields = ('description', 'notes')
     readonly_fields = ('created_at', 'updated_at')
@@ -80,6 +82,7 @@ class TransactionAdmin(admin.ModelAdmin):
         'date_due',
         'date_effective',
         'is_effective',
+        'ignore_in_totals',
         'account',
         'category',
         'recurrence_type',
@@ -88,6 +91,7 @@ class TransactionAdmin(admin.ModelAdmin):
         'profile',
         'type',
         'is_effective',
+        'ignore_in_totals',
         'recurrence_type',
     )
     search_fields = ('description', 'notes')

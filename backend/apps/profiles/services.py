@@ -3,7 +3,13 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.profiles.models import Profile
-from apps.profiles.schemas import ProfileIn, ProfilePatchIn
+from apps.profiles.schemas import (
+    ProfileIn,
+    ProfilePatchIn,
+    ProfilePreferencesOut,
+    ProfilePreferencesPatchIn,
+    resolve_profile_preferences,
+)
 
 
 def _get_profile_or_404(profile_id: int) -> Profile:
@@ -227,3 +233,54 @@ def toggle_archive_profile(profile_id: int) -> Profile:
         profile.is_default = True
     profile.save(update_fields=['is_archived', 'is_default', 'updated_at'])
     return profile
+
+
+def get_profile_preferences(profile_id: int) -> ProfilePreferencesOut:
+    raw = (
+        Profile.objects.filter(pk=profile_id)
+        .values_list('preferences_json', flat=True)
+        .first()
+    )
+    return resolve_profile_preferences(raw)
+
+
+@transaction.atomic
+def update_profile_preferences(
+    profile_id: int,
+    payload: ProfilePreferencesPatchIn,
+) -> ProfilePreferencesOut:
+    profile = _get_profile_or_404(profile_id)
+    current = resolve_profile_preferences(
+        profile.preferences_json
+    ).model_dump()
+    patch_data = payload.model_dump(exclude_unset=True)
+
+    if 'balance_config' in patch_data and payload.balance_config is not None:
+        bc_patch = payload.balance_config.model_dump(exclude_unset=True)
+        merged_bc = dict(current['balance_config'])
+        for key, value in bc_patch.items():
+            if value is not None:
+                merged_bc[key] = value
+        current['balance_config'] = merged_bc
+
+    if (
+        'privacy_mode_default' in patch_data
+        and patch_data['privacy_mode_default'] is not None
+    ):
+        current['privacy_mode_default'] = patch_data['privacy_mode_default']
+
+    if (
+        'show_percentages_in_privacy' in patch_data
+        and patch_data['show_percentages_in_privacy'] is not None
+    ):
+        current['show_percentages_in_privacy'] = patch_data[
+            'show_percentages_in_privacy'
+        ]
+
+    if 'dashboard_layout' in patch_data:
+        current['dashboard_layout'] = patch_data['dashboard_layout']
+
+    validated = ProfilePreferencesOut.model_validate(current)
+    profile.preferences_json = validated.model_dump()
+    profile.save(update_fields=['preferences_json', 'updated_at'])
+    return validated

@@ -3,6 +3,7 @@ import type { DateReference } from '@/types/budgets';
 import type {
   AnalyticsOverviewOut,
   AnalyticsTab,
+  BalanceBreakdownOut,
   CategoryEvolutionOut,
   DashboardOut,
   EvolutionGranularity,
@@ -21,6 +22,16 @@ export const reportsApi = {
     include_pending?: boolean;
   }) =>
     apiRequest<DashboardOut>('/dashboard', {
+      params,
+    }),
+
+  getBalanceBreakdown: (params: {
+    year: number;
+    month: number;
+    date_reference?: DateReference;
+    include_pending?: boolean;
+  }) =>
+    apiRequest<BalanceBreakdownOut>('/dashboard/balance-breakdown', {
       params,
     }),
 

@@ -291,6 +291,7 @@ def _serialize_transaction(tx: Transaction) -> TransactionOut:
         date_due=tx.date_due,
         date_effective=tx.date_effective,
         is_effective=tx.is_effective,
+        ignore_in_totals=tx.ignore_in_totals,
         account_id=tx.account_id,
         account_name=account.name if account is not None else None,
         destination_account_id=tx.destination_account_id,
@@ -467,6 +468,7 @@ def ensure_materialized(profile_id: int, up_to_date: date) -> int:
                     installment_number=None,
                     installment_total=None,
                     is_recurrence_override=False,
+                    ignore_in_totals=rule.ignore_in_totals,
                     notes=rule.notes,
                 )
             )
@@ -717,6 +719,7 @@ def create_transaction(
             invoice=first_invoice,
             category=category,
             recurrence_type=RecurrenceType.VARIABLE,
+            ignore_in_totals=payload.ignore_in_totals,
             notes=notes,
         )
         _replace_transaction_tags([tx.id], tag_ids)
@@ -798,6 +801,7 @@ def create_transaction(
             total_installments=rec.total_installments,
             start_installment=rec.start_installment,
             is_active=True,
+            ignore_in_totals=payload.ignore_in_totals,
             notes=notes,
         )
 
@@ -856,6 +860,7 @@ def create_transaction(
                     installment_number=rec.start_installment + step,
                     installment_total=rec.total_installments,
                     is_recurrence_override=False,
+                    ignore_in_totals=payload.ignore_in_totals,
                     notes=notes,
                 )
             )
@@ -914,6 +919,7 @@ def create_transaction(
         total_installments=None,
         start_installment=1,
         is_active=True,
+        ignore_in_totals=payload.ignore_in_totals,
         notes=notes,
     )
     first_tx = Transaction.objects.create(
@@ -934,6 +940,7 @@ def create_transaction(
         recurrence_rule=rule,
         occurrence_date=rule_start_date,
         is_recurrence_override=False,
+        ignore_in_totals=payload.ignore_in_totals,
         notes=notes,
     )
     _replace_transaction_tags([first_tx.id], tag_ids)
@@ -973,6 +980,9 @@ def _extract_validated_patch(
 
     if 'notes' in raw:
         changes['notes'] = _clean_notes(raw['notes'])
+
+    if 'ignore_in_totals' in raw and raw['ignore_in_totals'] is not None:
+        changes['ignore_in_totals'] = bool(raw['ignore_in_totals'])
 
     if 'credit_card_id' in raw and raw['credit_card_id'] is not None:
         if tx.type == TransactionType.TRANSFER:
@@ -1071,6 +1081,7 @@ def _apply_changes_to_single_tx(tx: Transaction, changes: dict) -> None:
         'credit_card_id',
         'invoice_id',
         'category_id',
+        'ignore_in_totals',
         'notes',
     ):
         if field in changes:
@@ -1118,6 +1129,7 @@ def _shared_series_fields(changes: dict) -> dict:
         'account_id',
         'destination_account_id',
         'category_id',
+        'ignore_in_totals',
         'notes',
     )
     return {k: changes[k] for k in shared_keys if k in changes}
@@ -1223,6 +1235,10 @@ def update_transaction(
                     total_installments=None,
                     start_installment=1,
                     is_active=True,
+                    ignore_in_totals=shared.get(
+                        'ignore_in_totals',
+                        rule.ignore_in_totals,
+                    ),
                     notes=shared.get('notes', rule.notes),
                 )
 
@@ -1744,28 +1760,44 @@ def list_transactions(
         income_effective_cents=Coalesce(
             Sum(
                 'amount_cents',
-                filter=Q(type=TransactionType.INCOME, is_effective=True),
+                filter=Q(
+                    type=TransactionType.INCOME,
+                    is_effective=True,
+                    ignore_in_totals=False,
+                ),
             ),
             Value(0),
         ),
         income_pending_cents=Coalesce(
             Sum(
                 'amount_cents',
-                filter=Q(type=TransactionType.INCOME, is_effective=False),
+                filter=Q(
+                    type=TransactionType.INCOME,
+                    is_effective=False,
+                    ignore_in_totals=False,
+                ),
             ),
             Value(0),
         ),
         expense_effective_cents=Coalesce(
             Sum(
                 'amount_cents',
-                filter=Q(type=TransactionType.EXPENSE, is_effective=True),
+                filter=Q(
+                    type=TransactionType.EXPENSE,
+                    is_effective=True,
+                    ignore_in_totals=False,
+                ),
             ),
             Value(0),
         ),
         expense_pending_cents=Coalesce(
             Sum(
                 'amount_cents',
-                filter=Q(type=TransactionType.EXPENSE, is_effective=False),
+                filter=Q(
+                    type=TransactionType.EXPENSE,
+                    is_effective=False,
+                    ignore_in_totals=False,
+                ),
             ),
             Value(0),
         ),

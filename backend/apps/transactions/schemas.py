@@ -54,6 +54,7 @@ class TransactionCreateIn(Schema):
     tag_ids: list[int] = Field(default_factory=list)
     recurrence_type: RecurrenceTypeLiteral = 'variable'
     recurrence: RecurrenceConfigIn | None = None
+    ignore_in_totals: bool = False
     notes: str | None = None
 
 
@@ -69,6 +70,7 @@ class TransactionPatchIn(Schema):
     credit_card_id: int | None = None
     category_id: int | None = None
     tag_ids: list[int] | None = None
+    ignore_in_totals: bool | None = None
     notes: str | None = None
 
 
@@ -81,6 +83,7 @@ class TransactionOut(Schema):
     date_due: date
     date_effective: date | None
     is_effective: bool
+    ignore_in_totals: bool = False
     account_id: int | None
     account_name: str | None
     destination_account_id: int | None

@@ -164,6 +164,20 @@ export function TransactionsPage() {
       setTagFilter(urlTagId);
     }
 
+    const urlIsEffective = params.get('is_effective');
+    const urlStatus = params.get('status');
+    if (urlIsEffective === 'true') {
+      setStatusFilter('effective');
+    } else if (urlIsEffective === 'false') {
+      setStatusFilter('pending');
+    } else if (
+      urlStatus === 'effective' ||
+      urlStatus === 'pending' ||
+      urlStatus === 'all'
+    ) {
+      setStatusFilter(urlStatus);
+    }
+
     const urlType = params.get('type');
     const wantsNew = params.get('new') === '1' || state?.openCreate === true;
 
@@ -975,6 +989,16 @@ export function TransactionsPage() {
                                 >
                                   <Repeat className="h-2.5 w-2.5" />
                                   Fixa
+                                </Badge>
+                              )}
+
+                              {tx.ignore_in_totals && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-amber-300/80 bg-amber-50/70 px-1.5 py-0 text-[10px] text-amber-700 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+                                  title="Mantida no saldo da conta, mas ignorada nos totais e gráficos"
+                                >
+                                  Ignorada
                                 </Badge>
                               )}
 

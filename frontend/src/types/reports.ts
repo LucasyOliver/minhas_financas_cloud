@@ -1,5 +1,6 @@
 import type { AccountSummaryOut, AccountsTotalsOut } from '@/types/accounts';
 import type { BudgetEvaluatedOut, DateReference } from '@/types/budgets';
+import type { BalanceConfigOut, BudgetForecastMode } from '@/types/profiles';
 import type { RecurrenceType, TransactionOut } from '@/types/transactions';
 
 export interface KpiMetricOut {
@@ -39,6 +40,49 @@ export interface BalanceTimelineOut {
   projected_cents: number;
 }
 
+export interface SparklinePointOut {
+  date: string;
+  label_month_day: string;
+  label_weekday: string;
+  balance_cents: number;
+  delta_cents: number;
+}
+
+export interface BalanceBreakdownOut {
+  year: number;
+  month: number;
+  date_reference: DateReference;
+  include_pending: boolean;
+  include_opening_balance: boolean;
+  accumulate_future_balance: boolean;
+  budget_forecast_mode: BudgetForecastMode;
+
+  opening_cents: number;
+  effective_income_cents: number;
+  ignored_income_cents: number;
+  effective_transfers_in_cents: number;
+  effective_transfers_out_cents: number;
+  effective_expense_cents: number;
+  ignored_expense_cents: number;
+  paid_invoices_cents: number;
+  current_balance_cents: number;
+
+  pending_income_cents: number;
+  pending_ignored_income_cents: number;
+  pending_transfers_in_cents: number;
+  pending_transfers_out_cents: number;
+  pending_expense_cents: number;
+  pending_ignored_expense_cents: number;
+  open_invoices_cents: number;
+  forecast_budgets_income_cents: number;
+  forecast_budgets_expense_cents: number;
+  forecast_budgets_impact_cents: number;
+  projected_balance_cents: number;
+
+  excluded_accounts_balance_cents: number;
+  excluded_accounts_projected_cents: number;
+}
+
 export interface DashboardKpisOut {
   accounts_balance: KpiMetricOut;
   total_received: KpiMetricOut;
@@ -56,6 +100,10 @@ export interface DashboardOut {
   year: number;
   month: int;
   balance_timeline: BalanceTimelineOut;
+  balance_sparkline: SparklinePointOut[];
+  hero_income_cents: number;
+  hero_expense_cents: number;
+  balance_config: BalanceConfigOut;
   kpis: DashboardKpisOut;
   category_ranking: CategoryRankItemOut[];
   category_ranking_total_cents: number;

@@ -5,6 +5,7 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.accounts.schemas import AccountsTotalsOut, AccountSummaryOut
+from apps.profiles.schemas import BalanceConfigOut, BudgetForecastMode
 from apps.transactions.schemas import (
     DateReference,
     RecurrenceTypeLiteral,
@@ -103,6 +104,49 @@ class BalanceTimelineOut(Schema):
     projected_cents: int
 
 
+class SparklinePointOut(Schema):
+    date: date
+    label_month_day: str
+    label_weekday: str
+    balance_cents: int
+    delta_cents: int
+
+
+class BalanceBreakdownOut(Schema):
+    year: int
+    month: int
+    date_reference: DateReference
+    include_pending: bool
+    include_opening_balance: bool
+    accumulate_future_balance: bool
+    budget_forecast_mode: BudgetForecastMode
+
+    opening_cents: int
+    effective_income_cents: int
+    ignored_income_cents: int
+    effective_transfers_in_cents: int
+    effective_transfers_out_cents: int
+    effective_expense_cents: int
+    ignored_expense_cents: int
+    paid_invoices_cents: int
+    current_balance_cents: int
+
+    pending_income_cents: int
+    pending_ignored_income_cents: int
+    pending_transfers_in_cents: int
+    pending_transfers_out_cents: int
+    pending_expense_cents: int
+    pending_ignored_expense_cents: int
+    open_invoices_cents: int
+    forecast_budgets_income_cents: int
+    forecast_budgets_expense_cents: int
+    forecast_budgets_impact_cents: int
+    projected_balance_cents: int
+
+    excluded_accounts_balance_cents: int
+    excluded_accounts_projected_cents: int
+
+
 class DashboardKpisOut(Schema):
     accounts_balance: KpiMetricOut
     total_received: KpiMetricOut
@@ -120,6 +164,10 @@ class DashboardOut(Schema):
     year: int
     month: int
     balance_timeline: BalanceTimelineOut
+    balance_sparkline: list[SparklinePointOut]
+    hero_income_cents: int
+    hero_expense_cents: int
+    balance_config: BalanceConfigOut
     kpis: DashboardKpisOut
     category_ranking: list[CategoryRankItemOut]
     category_ranking_total_cents: int

@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from core.exceptions import DomainError
 from django.apps import apps as django_apps
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import (
     DateField,
     Exists,
@@ -18,12 +18,16 @@ from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
 from django.utils import timezone
 
 from apps.accounts import services as accounts_services
+from apps.accounts.models import Account
 from apps.cards import services as cards_services
 from apps.categories.models import Category
+from apps.profiles import services as profile_services
+from apps.profiles.schemas import BalanceConfigOut
 from apps.reports.models import SavedFilter
 from apps.reports.schemas import (
     AnalyticsOverviewOut,
     AnalyticsTab,
+    BalanceBreakdownOut,
     BalanceTimelineOut,
     BudgetEvaluatedOut,
     CashFlowPointOut,
@@ -42,6 +46,7 @@ from apps.reports.schemas import (
     SavedFilterIn,
     SavedFilterOut,
     SavedFilterPatchIn,
+    SparklinePointOut,
     TransfersSummaryOut,
 )
 from apps.transactions import services as tx_services
@@ -70,6 +75,23 @@ MONTH_LABELS_PT_BR: dict[int, str] = {
     11: 'Nov',
     12: 'Dez',
 }
+
+WEEKDAY_LABELS_PT_BR: dict[int, str] = {
+    0: 'Seg',
+    1: 'Ter',
+    2: 'Qua',
+    3: 'Qui',
+    4: 'Sex',
+    5: 'Sáb',
+    6: 'Dom',
+}
+
+
+def _coerce_date(value: date | str) -> date:
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
 
 REPORT_SORT_MAPPING: dict[str, tuple[str, ...]] = {
     'due_asc': ('date_due', 'id'),
@@ -170,6 +192,7 @@ def _filtered_income_expense_qs(
     tx_types: tuple[str, ...],
     date_reference: str = 'due',
     include_pending: bool = True,
+    exclude_ignored: bool = True,
 ) -> QuerySet[Transaction]:
     allowed = tuple(
         t
@@ -180,6 +203,8 @@ def _filtered_income_expense_qs(
         profile_id=profile_id,
         type__in=allowed,
     )
+    if exclude_ignored:
+        qs = qs.filter(ignore_in_totals=False)
     if not include_pending:
         qs = qs.filter(is_effective=True)
     qs = _annotate_ref_date(qs, date_reference)
@@ -394,7 +419,7 @@ def _build_cash_flow_6_months(
     return points
 
 
-def _evaluate_expense_budgets(
+def _evaluate_all_budgets(
     profile_id: int,
     year: int,
     month: int,
@@ -412,12 +437,670 @@ def _evaluate_expense_budgets(
             profile_id=profile_id,
             year=year,
             month=month,
-            budget_type='expense',
+            budget_type=None,
         )
     except OperationalError:
         return [], _compute_today_marker_percent(year, month)
 
     return list(result.items), result.today_marker_percent
+
+
+def _compute_budgets_forecast_impact(
+    all_budgets: list[BudgetEvaluatedOut],
+    balance_config: BalanceConfigOut,
+) -> tuple[int, int, int]:
+    income_cents = 0
+    expense_cents = 0
+    mode = balance_config.budget_forecast_mode
+
+    for item in all_budgets:
+        if not item.include_in_forecast:
+            continue
+        if mode == 'total_marked':
+            contribution = max(0, item.limit_cents)
+        else:
+            contribution = max(0, item.limit_cents - item.spent_total_cents)
+
+        if item.budget_type == 'income':
+            if balance_config.include_income_budgets_in_forecast:
+                income_cents += contribution
+        elif item.budget_type == 'expense':
+            if balance_config.include_expense_budgets_in_forecast:
+                expense_cents += contribution
+
+    return income_cents, expense_cents, income_cents - expense_cents
+
+
+def _fetch_open_invoices_totals(
+    profile_id: int,
+    month_start: date,
+    month_end: date,
+    accumulate_future_balance: bool = True,
+) -> tuple[int, int]:
+    if not django_apps.is_installed('apps.cards'):
+        return 0, 0
+
+    lower_clause = '' if accumulate_future_balance else 'AND ci.due_date >= %s'
+    sql = f"""
+        WITH invoice_remaining AS (
+            SELECT
+                a.include_in_balance AS include_in_balance,
+                CASE
+                    WHEN (
+                        COALESCE(inv_items.net_items_cents, 0)
+                        - ci.carryover_credit_cents
+                        - COALESCE(inv_pay.paid_cents, 0)
+                    ) > 0
+                    THEN (
+                        COALESCE(inv_items.net_items_cents, 0)
+                        - ci.carryover_credit_cents
+                        - COALESCE(inv_pay.paid_cents, 0)
+                    )
+                    ELSE 0
+                END AS remaining_cents
+            FROM card_invoices ci
+            INNER JOIN credit_cards cc ON cc.id = ci.credit_card_id
+            INNER JOIN accounts a ON a.id = cc.default_payment_account_id
+            LEFT JOIN (
+                SELECT
+                    invoice_id,
+                    SUM(
+                        CASE
+                            WHEN type = 'expense' THEN amount_cents
+                            WHEN type = 'income' THEN -amount_cents
+                            ELSE 0
+                        END
+                    ) AS net_items_cents
+                FROM transactions
+                WHERE credit_card_id IS NOT NULL
+                GROUP BY invoice_id
+            ) inv_items ON inv_items.invoice_id = ci.id
+            LEFT JOIN (
+                SELECT invoice_id, SUM(amount_cents) AS paid_cents
+                FROM invoice_payments
+                GROUP BY invoice_id
+            ) inv_pay ON inv_pay.invoice_id = ci.id
+            WHERE cc.profile_id = %s
+              AND a.profile_id = %s
+              AND a.is_archived = FALSE
+              AND ci.status != 'paid'
+              AND ci.due_date <= %s
+              {lower_clause}
+        )
+        SELECT
+            COALESCE(SUM(
+                CASE
+                    WHEN include_in_balance = TRUE THEN remaining_cents
+                    ELSE 0
+                END
+            ), 0) AS included_open_invoices_cents,
+            COALESCE(SUM(
+                CASE
+                    WHEN include_in_balance = FALSE THEN remaining_cents
+                    ELSE 0
+                END
+            ), 0) AS excluded_open_invoices_cents
+        FROM invoice_remaining
+    """
+    params: list[int | str] = [
+        profile_id,
+        profile_id,
+        month_end.isoformat(),
+    ]
+    if not accumulate_future_balance:
+        params.append(month_start.isoformat())
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, params)
+            row = cursor.fetchone()
+    except OperationalError:
+        return 0, 0
+
+    if row is None:
+        return 0, 0
+    return int(row[0]), int(row[1])
+
+
+def _fetch_breakdown_movements(
+    profile_id: int,
+    month_start: date,
+    month_end: date,
+    date_reference: str = 'due',
+    accumulate_future_balance: bool = True,
+) -> dict[str, int]:
+    pending_date_expr = (
+        't.date_transaction'
+        if date_reference == 'transaction'
+        else 't.date_due'
+    )
+    pending_window_expr = (
+        'm.pending_date <= %s'
+        if accumulate_future_balance
+        else 'm.pending_date BETWEEN %s AND %s'
+    )
+
+    sql = f"""
+        WITH account_movements AS (
+            SELECT
+                t.account_id AS account_id,
+                t.type AS tx_type,
+                t.is_effective AS is_effective,
+                t.ignore_in_totals AS ignore_in_totals,
+                COALESCE(t.date_effective, t.date_due) AS eff_date,
+                {pending_date_expr} AS pending_date,
+                CASE
+                    WHEN t.type = 'income' THEN t.amount_cents
+                    WHEN t.type IN ('expense', 'transfer', 'invoice_payment')
+                        THEN -t.amount_cents
+                    ELSE 0
+                END AS signed_cents,
+                t.amount_cents AS amount_cents,
+                'origin' AS side
+            FROM transactions t
+            WHERE t.profile_id = %s
+              AND t.credit_card_id IS NULL
+              AND t.account_id IS NOT NULL
+
+            UNION ALL
+
+            SELECT
+                t.destination_account_id AS account_id,
+                t.type AS tx_type,
+                t.is_effective AS is_effective,
+                t.ignore_in_totals AS ignore_in_totals,
+                COALESCE(t.date_effective, t.date_due) AS eff_date,
+                {pending_date_expr} AS pending_date,
+                t.amount_cents AS signed_cents,
+                t.amount_cents AS amount_cents,
+                'destination' AS side
+            FROM transactions t
+            WHERE t.profile_id = %s
+              AND t.type = 'transfer'
+              AND t.destination_account_id IS NOT NULL
+        ),
+        classified AS (
+            SELECT
+                a.include_in_balance AS include_in_balance,
+                m.tx_type AS tx_type,
+                m.side AS side,
+                m.is_effective AS is_effective,
+                m.ignore_in_totals AS ignore_in_totals,
+                m.signed_cents AS signed_cents,
+                m.amount_cents AS amount_cents,
+                CASE WHEN m.eff_date < %s THEN 1 ELSE 0 END AS is_before_month,
+                CASE
+                    WHEN m.eff_date BETWEEN %s AND %s THEN 1
+                    ELSE 0
+                END AS is_in_eff_month,
+                CASE
+                    WHEN m.eff_date <= %s THEN 1
+                    ELSE 0
+                END AS is_upto_eff_end,
+                CASE
+                    WHEN {pending_window_expr} THEN 1
+                    ELSE 0
+                END AS is_in_pending_window
+            FROM account_movements m
+            INNER JOIN accounts a ON a.id = m.account_id
+            WHERE a.profile_id = %s
+              AND a.is_archived = FALSE
+        )
+        SELECT
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_before_month = 1
+                THEN signed_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'income' AND side = 'origin'
+                 AND ignore_in_totals = FALSE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'income' AND side = 'origin'
+                 AND ignore_in_totals = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'transfer' AND side = 'destination'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'transfer' AND side = 'origin'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'expense' AND side = 'origin'
+                 AND ignore_in_totals = FALSE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'expense' AND side = 'origin'
+                 AND ignore_in_totals = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = TRUE
+                 AND is_in_eff_month = 1
+                 AND tx_type = 'invoice_payment' AND side = 'origin'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'income' AND side = 'origin'
+                 AND ignore_in_totals = FALSE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'income' AND side = 'origin'
+                 AND ignore_in_totals = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'transfer' AND side = 'destination'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'transfer' AND side = 'origin'
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'expense' AND side = 'origin'
+                 AND ignore_in_totals = FALSE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = TRUE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                 AND tx_type = 'expense' AND side = 'origin'
+                 AND ignore_in_totals = TRUE
+                THEN amount_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = FALSE
+                 AND is_effective = TRUE
+                 AND is_upto_eff_end = 1
+                THEN signed_cents ELSE 0 END), 0),
+            COALESCE(SUM(CASE
+                WHEN include_in_balance = FALSE
+                 AND is_effective = FALSE
+                 AND is_in_pending_window = 1
+                THEN signed_cents ELSE 0 END), 0)
+        FROM classified
+    """
+
+    month_start_iso = month_start.isoformat()
+    month_end_iso = month_end.isoformat()
+    params: list[int | str] = [
+        profile_id,
+        profile_id,
+        month_start_iso,
+        month_start_iso,
+        month_end_iso,
+        month_end_iso,
+    ]
+    if accumulate_future_balance:
+        params.append(month_end_iso)
+    else:
+        params.extend([month_start_iso, month_end_iso])
+    params.append(profile_id)
+
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        row = cursor.fetchone()
+
+    keys = (
+        'included_opening_mov_cents',
+        'effective_income_cents',
+        'ignored_income_cents',
+        'effective_transfers_in_cents',
+        'effective_transfers_out_cents',
+        'effective_expense_cents',
+        'ignored_expense_cents',
+        'paid_invoices_cents',
+        'pending_income_cents',
+        'pending_ignored_income_cents',
+        'pending_transfers_in_cents',
+        'pending_transfers_out_cents',
+        'pending_expense_cents',
+        'pending_ignored_expense_cents',
+        'excluded_effective_mov_cents',
+        'excluded_pending_mov_cents',
+    )
+    if row is None:
+        return {key: 0 for key in keys}
+    return {key: int(row[idx]) for idx, key in enumerate(keys)}
+
+
+def _build_balance_sparkline(
+    profile_id: int,
+    year: int,
+    month: int,
+    balance_config: BalanceConfigOut,
+    include_pending: bool = True,
+    included_initial_cents: int | None = None,
+) -> list[SparklinePointOut]:
+    if not balance_config.sparkline_enabled:
+        return []
+
+    today = timezone.localdate()
+    month_start, month_end = _month_bounds(year, month)
+    anchor_date = (
+        today if (year == today.year and month == today.month) else month_end
+    )
+
+    if balance_config.sparkline_period == 'current_week':
+        start_date = anchor_date - timedelta(days=anchor_date.weekday())
+    else:
+        start_date = anchor_date - timedelta(days=6)
+
+    sparkline_dates = [
+        start_date + timedelta(days=offset) for offset in range(7)
+    ]
+    spark_start = sparkline_dates[0]
+    spark_end = sparkline_dates[-1]
+
+    if spark_end > month_end:
+        tx_services.ensure_materialized(
+            profile_id=profile_id,
+            up_to_date=spark_end,
+        )
+
+    if balance_config.include_opening_balance:
+        if included_initial_cents is None:
+            init_agg = Account.objects.filter(
+                profile_id=profile_id,
+                is_archived=False,
+                include_in_balance=True,
+            ).aggregate(total=Coalesce(Sum('initial_balance_cents'), Value(0)))
+            initial_balance_cents = int(init_agg['total'])
+        else:
+            initial_balance_cents = included_initial_cents
+    else:
+        initial_balance_cents = 0
+
+    ref_col = (
+        't.date_transaction'
+        if balance_config.sparkline_date_reference == 'transaction'
+        else 't.date_due'
+    )
+    extra_clauses = [f'AND {ref_col} <= %s']
+    branch_params: list[int | str] = [spark_end.isoformat()]
+    if not include_pending:
+        extra_clauses.append('AND t.is_effective = TRUE')
+    if balance_config.sparkline_only_variable:
+        extra_clauses.append("AND t.recurrence_type = 'variable'")
+    if not balance_config.include_opening_balance:
+        extra_clauses.append(f'AND {ref_col} >= %s')
+        branch_params.append(month_start.isoformat())
+
+    extra_sql = '\n              '.join(extra_clauses)
+    sql = f"""
+        WITH account_movements AS (
+            SELECT
+                t.account_id AS account_id,
+                {ref_col} AS ref_date,
+                CASE
+                    WHEN t.type = 'income' THEN t.amount_cents
+                    WHEN t.type IN ('expense', 'transfer', 'invoice_payment')
+                        THEN -t.amount_cents
+                    ELSE 0
+                END AS signed_cents
+            FROM transactions t
+            WHERE t.profile_id = %s
+              AND t.credit_card_id IS NULL
+              AND t.account_id IS NOT NULL
+              {extra_sql}
+
+            UNION ALL
+
+            SELECT
+                t.destination_account_id AS account_id,
+                {ref_col} AS ref_date,
+                t.amount_cents AS signed_cents
+            FROM transactions t
+            WHERE t.profile_id = %s
+              AND t.type = 'transfer'
+              AND t.destination_account_id IS NOT NULL
+              {extra_sql}
+        ),
+        bucketed AS (
+            SELECT
+                CASE
+                    WHEN m.ref_date < %s THEN NULL
+                    ELSE m.ref_date
+                END AS bucket_date,
+                m.signed_cents AS signed_cents
+            FROM account_movements m
+            INNER JOIN accounts a ON a.id = m.account_id
+            WHERE a.profile_id = %s
+              AND a.is_archived = FALSE
+              AND a.include_in_balance = TRUE
+        )
+        SELECT
+            bucket_date,
+            COALESCE(SUM(signed_cents), 0) AS net_cents
+        FROM bucketed
+        GROUP BY bucket_date
+    """
+    params: list[int | str] = [
+        profile_id,
+        *branch_params,
+        profile_id,
+        *branch_params,
+        spark_start.isoformat(),
+        profile_id,
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+
+    before_net_cents = 0
+    deltas_by_day: dict[date, int] = {}
+    for bucket_date, net_cents in rows:
+        if bucket_date is None:
+            before_net_cents += int(net_cents)
+        else:
+            deltas_by_day[_coerce_date(bucket_date)] = int(net_cents)
+
+    running_balance = initial_balance_cents + before_net_cents
+    points: list[SparklinePointOut] = []
+    for day in sparkline_dates:
+        delta = deltas_by_day.get(day, 0)
+        running_balance += delta
+        points.append(
+            SparklinePointOut(
+                date=day,
+                label_month_day=f'{day.day:02d}/{day.month:02d}',
+                label_weekday=WEEKDAY_LABELS_PT_BR[day.weekday()],
+                balance_cents=running_balance,
+                delta_cents=delta,
+            )
+        )
+    return points
+
+
+def get_balance_breakdown(
+    profile_id: int,
+    year: int | None = None,
+    month: int | None = None,
+    date_reference: str = 'due',
+    include_pending: bool = True,
+) -> BalanceBreakdownOut:
+    resolved_year, resolved_month = _resolve_period(year, month)
+    _validate_date_reference(date_reference)
+    month_start, month_end = _month_bounds(resolved_year, resolved_month)
+    tx_services.ensure_materialized(
+        profile_id=profile_id,
+        up_to_date=month_end,
+    )
+
+    prefs = profile_services.get_profile_preferences(profile_id)
+    balance_config = prefs.balance_config
+
+    init_rows = (
+        Account.objects.filter(profile_id=profile_id, is_archived=False)
+        .values('include_in_balance')
+        .annotate(
+            total_initial=Coalesce(Sum('initial_balance_cents'), Value(0))
+        )
+    )
+    included_initial_cents = 0
+    excluded_initial_cents = 0
+    for row in init_rows:
+        if row['include_in_balance']:
+            included_initial_cents = int(row['total_initial'])
+        else:
+            excluded_initial_cents = int(row['total_initial'])
+
+    mov = _fetch_breakdown_movements(
+        profile_id=profile_id,
+        month_start=month_start,
+        month_end=month_end,
+        date_reference=date_reference,
+        accumulate_future_balance=balance_config.accumulate_future_balance,
+    )
+
+    opening_cents = included_initial_cents + mov['included_opening_mov_cents']
+    effective_opening = (
+        opening_cents if balance_config.include_opening_balance else 0
+    )
+
+    effective_income_cents = mov['effective_income_cents']
+    ignored_income_cents = mov['ignored_income_cents']
+    effective_transfers_in_cents = mov['effective_transfers_in_cents']
+    effective_transfers_out_cents = mov['effective_transfers_out_cents']
+    effective_expense_cents = mov['effective_expense_cents']
+    ignored_expense_cents = mov['ignored_expense_cents']
+    paid_invoices_cents = mov['paid_invoices_cents']
+
+    current_balance_cents = (
+        effective_opening
+        + effective_income_cents
+        + ignored_income_cents
+        + effective_transfers_in_cents
+        - effective_transfers_out_cents
+        - effective_expense_cents
+        - ignored_expense_cents
+        - paid_invoices_cents
+    )
+
+    excluded_accounts_balance_cents = (
+        excluded_initial_cents + mov['excluded_effective_mov_cents']
+    )
+
+    if include_pending:
+        pending_income_cents = mov['pending_income_cents']
+        pending_ignored_income_cents = mov['pending_ignored_income_cents']
+        pending_transfers_in_cents = mov['pending_transfers_in_cents']
+        pending_transfers_out_cents = mov['pending_transfers_out_cents']
+        pending_expense_cents = mov['pending_expense_cents']
+        pending_ignored_expense_cents = mov['pending_ignored_expense_cents']
+
+        (
+            open_invoices_cents,
+            excluded_open_invoices_cents,
+        ) = _fetch_open_invoices_totals(
+            profile_id=profile_id,
+            month_start=month_start,
+            month_end=month_end,
+            accumulate_future_balance=balance_config.accumulate_future_balance,
+        )
+
+        all_budgets, _ = _evaluate_all_budgets(
+            profile_id=profile_id,
+            year=resolved_year,
+            month=resolved_month,
+        )
+        (
+            forecast_budgets_income_cents,
+            forecast_budgets_expense_cents,
+            forecast_budgets_impact_cents,
+        ) = _compute_budgets_forecast_impact(all_budgets, balance_config)
+
+        projected_balance_cents = (
+            current_balance_cents
+            + pending_income_cents
+            + pending_ignored_income_cents
+            + pending_transfers_in_cents
+            - pending_transfers_out_cents
+            - pending_expense_cents
+            - pending_ignored_expense_cents
+            - open_invoices_cents
+            + forecast_budgets_impact_cents
+        )
+        excluded_accounts_projected_cents = (
+            excluded_accounts_balance_cents
+            + mov['excluded_pending_mov_cents']
+            - excluded_open_invoices_cents
+        )
+    else:
+        pending_income_cents = 0
+        pending_ignored_income_cents = 0
+        pending_transfers_in_cents = 0
+        pending_transfers_out_cents = 0
+        pending_expense_cents = 0
+        pending_ignored_expense_cents = 0
+        open_invoices_cents = 0
+        forecast_budgets_income_cents = 0
+        forecast_budgets_expense_cents = 0
+        forecast_budgets_impact_cents = 0
+        projected_balance_cents = current_balance_cents
+        excluded_accounts_projected_cents = excluded_accounts_balance_cents
+
+    return BalanceBreakdownOut(
+        year=resolved_year,
+        month=resolved_month,
+        date_reference=date_reference,
+        include_pending=include_pending,
+        include_opening_balance=balance_config.include_opening_balance,
+        accumulate_future_balance=balance_config.accumulate_future_balance,
+        budget_forecast_mode=balance_config.budget_forecast_mode,
+        opening_cents=opening_cents,
+        effective_income_cents=effective_income_cents,
+        ignored_income_cents=ignored_income_cents,
+        effective_transfers_in_cents=effective_transfers_in_cents,
+        effective_transfers_out_cents=effective_transfers_out_cents,
+        effective_expense_cents=effective_expense_cents,
+        ignored_expense_cents=ignored_expense_cents,
+        paid_invoices_cents=paid_invoices_cents,
+        current_balance_cents=current_balance_cents,
+        pending_income_cents=pending_income_cents,
+        pending_ignored_income_cents=pending_ignored_income_cents,
+        pending_transfers_in_cents=pending_transfers_in_cents,
+        pending_transfers_out_cents=pending_transfers_out_cents,
+        pending_expense_cents=pending_expense_cents,
+        pending_ignored_expense_cents=pending_ignored_expense_cents,
+        open_invoices_cents=open_invoices_cents,
+        forecast_budgets_income_cents=forecast_budgets_income_cents,
+        forecast_budgets_expense_cents=forecast_budgets_expense_cents,
+        forecast_budgets_impact_cents=forecast_budgets_impact_cents,
+        projected_balance_cents=projected_balance_cents,
+        excluded_accounts_balance_cents=excluded_accounts_balance_cents,
+        excluded_accounts_projected_cents=excluded_accounts_projected_cents,
+    )
 
 
 def _get_budget_forecast_remaining_cents(
@@ -512,26 +1195,69 @@ def get_dashboard(
         include_pending=include_pending,
     )
 
+    prefs = profile_services.get_profile_preferences(profile_id)
+    balance_config = prefs.balance_config
+
     opening_cents = sum(
         acc.opening_balance_cents
         for acc in accounts_curr.items
         if acc.include_in_balance
     )
-    current_cents = accounts_curr.totals.current_balance_cents
-    budgets_items, today_marker_percent = _evaluate_expense_budgets(
+    included_initial_cents = sum(
+        acc.initial_balance_cents
+        for acc in accounts_curr.items
+        if acc.include_in_balance
+    )
+    raw_current_cents = accounts_curr.totals.current_balance_cents
+    opening_offset = (
+        0 if balance_config.include_opening_balance else opening_cents
+    )
+    current_cents = raw_current_cents - opening_offset
+
+    all_budgets_items, today_marker_percent = _evaluate_all_budgets(
         profile_id=profile_id,
         year=resolved_year,
         month=resolved_month,
     )
-    budget_forecast_remaining = sum(
-        max(0, item.limit_cents - item.spent_total_cents)
-        for item in budgets_items
-        if item.include_in_forecast
+    budgets_items = [
+        item for item in all_budgets_items if item.budget_type == 'expense'
+    ]
+    _, _, forecast_budgets_impact_cents = _compute_budgets_forecast_impact(
+        all_budgets_items,
+        balance_config,
     )
-    projected_cents = (
-        accounts_curr.totals.projected_balance_cents
-        - budget_forecast_remaining
-    )
+
+    if balance_config.accumulate_future_balance:
+        projected_cents = (
+            accounts_curr.totals.projected_balance_cents
+            - opening_offset
+            + forecast_budgets_impact_cents
+        )
+    else:
+        mov = _fetch_breakdown_movements(
+            profile_id=profile_id,
+            month_start=month_start,
+            month_end=month_end,
+            date_reference='due',
+            accumulate_future_balance=False,
+        )
+        open_invoices_cents, _ = _fetch_open_invoices_totals(
+            profile_id=profile_id,
+            month_start=month_start,
+            month_end=month_end,
+            accumulate_future_balance=False,
+        )
+        projected_cents = (
+            current_cents
+            + mov['pending_income_cents']
+            + mov['pending_ignored_income_cents']
+            + mov['pending_transfers_in_cents']
+            - mov['pending_transfers_out_cents']
+            - mov['pending_expense_cents']
+            - mov['pending_ignored_expense_cents']
+            - open_invoices_cents
+            + forecast_budgets_impact_cents
+        )
 
     balance_timeline = BalanceTimelineOut(
         opening_cents=opening_cents,
@@ -539,12 +1265,21 @@ def get_dashboard(
         projected_cents=projected_cents,
     )
 
+    balance_sparkline = _build_balance_sparkline(
+        profile_id=profile_id,
+        year=resolved_year,
+        month=resolved_month,
+        balance_config=balance_config,
+        include_pending=include_pending,
+        included_initial_cents=included_initial_cents,
+    )
+
     curr_invoices_total = cards_curr.totals.total_invoices_cents
     kpis = DashboardKpisOut(
         accounts_balance=KpiMetricOut(
-            amount_cents=current_cents,
+            amount_cents=raw_current_cents,
             vs_previous_month_percent=_calc_vs_previous_percent(
-                current_cents,
+                raw_current_cents,
                 prev_accounts_balance,
             ),
         ),
@@ -618,6 +1353,10 @@ def get_dashboard(
         year=resolved_year,
         month=resolved_month,
         balance_timeline=balance_timeline,
+        balance_sparkline=balance_sparkline,
+        hero_income_cents=curr_received,
+        hero_expense_cents=curr_spent,
+        balance_config=balance_config,
         kpis=kpis,
         category_ranking=category_ranking,
         category_ranking_total_cents=category_ranking_total_cents,
@@ -1096,7 +1835,8 @@ def execute_report_query(
         allowed_types = (TransactionType.INCOME, TransactionType.EXPENSE)
 
     qs = tx_services._base_tx_queryset(profile_id).filter(
-        type__in=allowed_types
+        type__in=allowed_types,
+        ignore_in_totals=False,
     )
     qs = _annotate_ref_date(qs, payload.date_reference).filter(
         ref_date__gte=payload.date_start,

@@ -1,7 +1,10 @@
 import * as React from 'react';
 import { AlertCircle, Calendar, RefreshCw, Sparkles } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { AccountsSummaryCard } from '@/components/dashboard/AccountsSummaryCard';
+import { BalanceBreakdownDialog } from '@/components/dashboard/BalanceBreakdownDialog';
+import { BalanceConfigDrawer } from '@/components/dashboard/BalanceConfigDrawer';
 import { BalanceTimelineCard } from '@/components/dashboard/BalanceTimelineCard';
 import { BudgetsSummaryCard } from '@/components/dashboard/BudgetsSummaryCard';
 import { CashFlowCard } from '@/components/dashboard/CashFlowCard';
@@ -20,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
 import type { DateReference } from '@/types/budgets';
 import { ApiError } from '@/types/common';
+import { DEFAULT_BALANCE_CONFIG } from '@/types/profiles';
 
 const DATE_REFERENCE_OPTIONS: Array<{ value: DateReference; label: string }> = [
   { value: 'due', label: 'Vencimento' },
@@ -40,37 +44,55 @@ function SkeletonBlock({ className }: { className?: string }) {
 
 function DashboardSkeleton() {
   return (
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-      {/* Coluna Principal */}
-      <div className="flex flex-col gap-5 xl:col-span-8">
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-          <Card className="md:col-span-4">
-            <CardContent className="space-y-6 p-5">
-              <div className="flex items-center gap-3">
-                <SkeletonBlock className="h-6 w-6 rounded-full" />
-                <div className="space-y-1.5 flex-1">
-                  <SkeletonBlock className="h-4 w-28" />
-                  <SkeletonBlock className="h-3 w-14" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <SkeletonBlock className="h-7 w-7 rounded-full" />
-                <div className="space-y-1.5 flex-1">
-                  <SkeletonBlock className="h-6 w-36" />
-                  <SkeletonBlock className="h-3 w-20" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <SkeletonBlock className="h-6 w-6 rounded-full" />
-                <div className="space-y-1.5 flex-1">
-                  <SkeletonBlock className="h-4 w-28" />
-                  <SkeletonBlock className="h-3 w-16" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+    <div className="flex flex-col gap-5">
+      {/* Hero Banner Skeleton */}
+      <Card className="p-5">
+        <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-6">
+            <div className="space-y-2">
+              <SkeletonBlock className="h-3.5 w-24" />
+              <SkeletonBlock className="h-8 w-48" />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <SkeletonBlock className="h-14 w-full rounded-xl" />
+              <SkeletonBlock className="h-14 w-full rounded-xl" />
+            </div>
+            <div className="flex gap-2">
+              <SkeletonBlock className="h-8 w-28 rounded-lg" />
+              <SkeletonBlock className="h-8 w-24 rounded-lg" />
+              <SkeletonBlock className="h-8 w-20 rounded-lg" />
+            </div>
+          </div>
+          <div className="lg:col-span-6">
+            <SkeletonBlock className="h-40 w-full rounded-xl" />
+          </div>
+        </div>
+      </Card>
 
-          <Card className="md:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        {/* Coluna Principal */}
+        <div className="flex flex-col gap-5 xl:col-span-8">
+          {/* Visão geral KPIs */}
+          <div className="space-y-3">
+            <SkeletonBlock className="h-4 w-24" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((idx) => (
+                <Card key={idx} className="space-y-3 p-4">
+                  <div className="flex items-center gap-3">
+                    <SkeletonBlock className="h-10 w-10 rounded-full" />
+                    <div className="flex-1 space-y-1.5">
+                      <SkeletonBlock className="h-4 w-24" />
+                      <SkeletonBlock className="h-3 w-20" />
+                    </div>
+                  </div>
+                  <SkeletonBlock className="h-5 w-32 rounded-full" />
+                </Card>
+              ))}
+            </div>
+          </div>
+
+          {/* Ranking de categorias */}
+          <Card>
             <CardContent className="space-y-4 p-5">
               <div className="flex items-center justify-between">
                 <SkeletonBlock className="h-5 w-36" />
@@ -86,95 +108,76 @@ function DashboardSkeleton() {
               <SkeletonBlock className="mx-auto h-3 w-72" />
             </CardContent>
           </Card>
+
+          {/* Contas */}
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <div className="flex items-center justify-between">
+                <SkeletonBlock className="h-5 w-20" />
+                <SkeletonBlock className="h-6 w-8" />
+              </div>
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <SkeletonBlock className="h-8 w-8 rounded-full" />
+                    <SkeletonBlock className="h-4 w-32" />
+                  </div>
+                  <SkeletonBlock className="h-4 w-20" />
+                  <SkeletonBlock className="h-4 w-20" />
+                  <SkeletonBlock className="h-4 w-20" />
+                  <SkeletonBlock className="h-4 w-20" />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Visão geral KPIs */}
-        <div className="space-y-3">
-          <SkeletonBlock className="h-4 w-24" />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((idx) => (
-              <Card key={idx} className="space-y-3 p-4">
-                <div className="flex items-center gap-3">
-                  <SkeletonBlock className="h-10 w-10 rounded-full" />
-                  <div className="space-y-1.5 flex-1">
-                    <SkeletonBlock className="h-4 w-24" />
-                    <SkeletonBlock className="h-3 w-20" />
+        {/* Coluna Direita */}
+        <div className="flex flex-col gap-5 xl:col-span-4">
+          <Card className="px-4 py-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <SkeletonBlock className="h-4 w-48" />
+              <SkeletonBlock className="h-5 w-24 rounded-full" />
+            </div>
+          </Card>
+
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <SkeletonBlock className="h-5 w-44" />
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="flex items-center gap-3">
+                  <SkeletonBlock className="h-9 w-9 rounded-full" />
+                  <div className="flex-1 space-y-2">
+                    <div className="flex justify-between">
+                      <SkeletonBlock className="h-3.5 w-24" />
+                      <SkeletonBlock className="h-3.5 w-16" />
+                    </div>
+                    <SkeletonBlock className="h-2.5 w-full rounded-full" />
                   </div>
                 </div>
-                <SkeletonBlock className="h-5 w-32 rounded-full" />
-              </Card>
-            ))}
-          </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <SkeletonBlock className="h-5 w-44" />
+              <SkeletonBlock className="mx-auto h-40 w-40 rounded-full" />
+              <div className="space-y-2">
+                <SkeletonBlock className="h-9 w-full rounded-lg" />
+                <SkeletonBlock className="h-9 w-full rounded-lg" />
+                <SkeletonBlock className="h-9 w-full rounded-lg" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="space-y-3 p-5">
+              <SkeletonBlock className="h-5 w-32" />
+              <SkeletonBlock className="h-44 w-full rounded-xl" />
+            </CardContent>
+          </Card>
         </div>
-
-        {/* Contas */}
-        <Card>
-          <CardContent className="space-y-4 p-5">
-            <div className="flex items-center justify-between">
-              <SkeletonBlock className="h-5 w-20" />
-              <SkeletonBlock className="h-6 w-8" />
-            </div>
-            {[0, 1, 2, 3].map((idx) => (
-              <div key={idx} className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <SkeletonBlock className="h-8 w-8 rounded-full" />
-                  <SkeletonBlock className="h-4 w-32" />
-                </div>
-                <SkeletonBlock className="h-4 w-20" />
-                <SkeletonBlock className="h-4 w-20" />
-                <SkeletonBlock className="h-4 w-20" />
-                <SkeletonBlock className="h-4 w-20" />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Coluna Direita */}
-      <div className="flex flex-col gap-5 xl:col-span-4">
-        <Card className="px-4 py-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <SkeletonBlock className="h-4 w-48" />
-            <SkeletonBlock className="h-5 w-24 rounded-full" />
-          </div>
-        </Card>
-
-        <Card>
-          <CardContent className="space-y-4 p-5">
-            <SkeletonBlock className="h-5 w-44" />
-            {[0, 1, 2].map((idx) => (
-              <div key={idx} className="flex items-center gap-3">
-                <SkeletonBlock className="h-9 w-9 rounded-full" />
-                <div className="space-y-2 flex-1">
-                  <div className="flex justify-between">
-                    <SkeletonBlock className="h-3.5 w-24" />
-                    <SkeletonBlock className="h-3.5 w-16" />
-                  </div>
-                  <SkeletonBlock className="h-2.5 w-full rounded-full" />
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="space-y-4 p-5">
-            <SkeletonBlock className="h-5 w-44" />
-            <SkeletonBlock className="mx-auto h-40 w-40 rounded-full" />
-            <div className="space-y-2">
-              <SkeletonBlock className="h-9 w-full rounded-lg" />
-              <SkeletonBlock className="h-9 w-full rounded-lg" />
-              <SkeletonBlock className="h-9 w-full rounded-lg" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="space-y-3 p-5">
-            <SkeletonBlock className="h-5 w-32" />
-            <SkeletonBlock className="h-44 w-full rounded-xl" />
-          </CardContent>
-        </Card>
       </div>
     </div>
   );
@@ -203,10 +206,40 @@ function AiAssistantPlaceholderCard() {
 }
 
 export function DashboardPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { year, month } = useAppState();
   const [dateReference, setDateReference] =
     React.useState<DateReference>('due');
   const [includePending, setIncludePending] = React.useState<boolean>(true);
+  const [breakdownOpen, setBreakdownOpen] = React.useState<boolean>(false);
+  const [configOpen, setConfigOpen] = React.useState<boolean>(false);
+
+  // Suporte a abertura direta via CommandPalette (?breakdown=1 ou ?balanceConfig=1)
+  React.useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const wantsBreakdown = params.get('breakdown') === '1';
+    const wantsConfig = params.get('balanceConfig') === '1';
+
+    if (!wantsBreakdown && !wantsConfig) return;
+
+    if (wantsBreakdown) {
+      setConfigOpen(false);
+      setBreakdownOpen(true);
+      params.delete('breakdown');
+    }
+    if (wantsConfig) {
+      setBreakdownOpen(false);
+      setConfigOpen(true);
+      params.delete('balanceConfig');
+    }
+
+    const nextSearch = params.toString();
+    navigate(
+      nextSearch ? `${location.pathname}?${nextSearch}` : location.pathname,
+      { replace: true },
+    );
+  }, [location.pathname, location.search, navigate]);
 
   const { data, isLoading, isFetching, isError, error, refetch } = useDashboard(
     {
@@ -219,6 +252,7 @@ export function DashboardPage() {
 
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
   const dashboardTheme = getDomainTheme('dashboard');
+  const resolvedBalanceConfig = data?.balance_config ?? DEFAULT_BALANCE_CONFIG;
 
   return (
     <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5">
@@ -324,57 +358,79 @@ export function DashboardPage() {
       ) : (
         <div
           className={cn(
-            'grid grid-cols-1 items-start gap-5 transition-opacity xl:grid-cols-12',
+            'flex flex-col gap-5 transition-opacity',
             isFetching && 'opacity-85',
           )}
         >
-          {/* Coluna Principal (8/12) */}
-          <div className="flex flex-col gap-5 xl:col-span-8">
-            {/* Linha superior: Timeline de Saldo + Ranking de Categorias */}
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-              <div className="md:col-span-4">
-                <BalanceTimelineCard
-                  timeline={data.balance_timeline}
-                  transfersSummary={data.transfers_summary}
-                />
-              </div>
-              <div className="md:col-span-8">
-                <CategoryRankingCard
-                  items={data.category_ranking}
-                  totalCents={data.category_ranking_total_cents}
-                  year={year}
-                  month={month}
-                  dateReference={dateReference}
-                  includePending={includePending}
-                />
-              </div>
+          {/* Hero Banner Horizontal com Sparkline Integrado */}
+          <BalanceTimelineCard
+            timeline={data.balance_timeline}
+            transfersSummary={data.transfers_summary}
+            balanceSparkline={data.balance_sparkline}
+            heroIncomeCents={data.hero_income_cents}
+            heroExpenseCents={data.hero_expense_cents}
+            balanceConfig={resolvedBalanceConfig}
+            onOpenBreakdown={() => setBreakdownOpen(true)}
+            onOpenConfig={() => setConfigOpen(true)}
+          />
+
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+            {/* Coluna Principal (8/12) */}
+            <div className="flex flex-col gap-5 xl:col-span-8">
+              {/* Seção Visão Geral (4 KPIs) */}
+              <OverviewKpisRow kpis={data.kpis} />
+
+              {/* Ranking de Categorias */}
+              <CategoryRankingCard
+                items={data.category_ranking}
+                totalCents={data.category_ranking_total_cents}
+                year={year}
+                month={month}
+                dateReference={dateReference}
+                includePending={includePending}
+              />
+
+              {/* Tabela Resumo de Contas */}
+              <AccountsSummaryCard
+                accounts={data.accounts}
+                totals={data.accounts_totals}
+              />
             </div>
 
-            {/* Seção Visão Geral (4 KPIs) */}
-            <OverviewKpisRow kpis={data.kpis} />
+            {/* Coluna Direita (4/12) */}
+            <div className="flex flex-col gap-5 xl:col-span-4">
+              <AiAssistantPlaceholderCard />
 
-            {/* Tabela Resumo de Contas */}
-            <AccountsSummaryCard
-              accounts={data.accounts}
-              totals={data.accounts_totals}
-            />
-          </div>
+              <BudgetsSummaryCard
+                budgets={data.budgets}
+                todayMarkerPercent={data.today_marker_percent}
+              />
 
-          {/* Coluna Direita (4/12) */}
-          <div className="flex flex-col gap-5 xl:col-span-4">
-            <AiAssistantPlaceholderCard />
+              <RecurrenceDonutCard data={data.expenses_by_recurrence} />
 
-            <BudgetsSummaryCard
-              budgets={data.budgets}
-              todayMarkerPercent={data.today_marker_percent}
-            />
-
-            <RecurrenceDonutCard data={data.expenses_by_recurrence} />
-
-            <CashFlowCard data={data.cash_flow} />
+              <CashFlowCard data={data.cash_flow} />
+            </div>
           </div>
         </div>
       )}
+
+      {/* Modal de Detalhamento do Saldo */}
+      <BalanceBreakdownDialog
+        open={breakdownOpen}
+        onOpenChange={setBreakdownOpen}
+        year={year}
+        month={month}
+        dateReference={dateReference}
+        includePending={includePending}
+        onOpenConfig={() => setConfigOpen(true)}
+      />
+
+      {/* Drawer de Configuração do Saldo e Sparkline */}
+      <BalanceConfigDrawer
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        balanceConfig={resolvedBalanceConfig}
+      />
     </div>
   );
 }

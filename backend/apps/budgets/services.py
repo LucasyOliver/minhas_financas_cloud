@@ -348,6 +348,7 @@ def _aggregate_budget_spending(
         LEFT JOIN transactions t
             ON t.profile_id = b.profile_id
            AND t.type = b.budget_type
+           AND t.ignore_in_totals = FALSE
            AND (
                CASE b.date_reference
                    WHEN 'transaction' THEN t.date_transaction

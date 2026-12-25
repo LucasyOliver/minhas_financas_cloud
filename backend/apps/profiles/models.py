@@ -7,6 +7,7 @@ class Profile(models.Model):
     color = models.CharField(max_length=20, default='#2563EB')
     is_default = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
+    preferences_json = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

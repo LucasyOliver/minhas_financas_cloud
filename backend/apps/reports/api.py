@@ -6,6 +6,7 @@ from apps.reports import services
 from apps.reports.schemas import (
     AnalyticsOverviewOut,
     AnalyticsTab,
+    BalanceBreakdownOut,
     CategoryEvolutionOut,
     DashboardOut,
     EvolutionGranularity,
@@ -33,6 +34,25 @@ def get_dashboard(
 ):
     resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
     return services.get_dashboard(
+        profile_id=resolved_profile_id,
+        year=year,
+        month=month,
+        date_reference=date_reference,
+        include_pending=include_pending,
+    )
+
+
+@dashboard_router.get('/balance-breakdown', response=BalanceBreakdownOut)
+def get_balance_breakdown(
+    request: HttpRequest,
+    year: int | None = None,
+    month: int | None = None,
+    date_reference: DateReference = 'due',
+    include_pending: bool = True,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.get_balance_breakdown(
         profile_id=resolved_profile_id,
         year=year,
         month=month,

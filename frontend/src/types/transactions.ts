@@ -45,6 +45,7 @@ export interface TransactionCreateIn {
   recurrence_type?: RecurrenceType;
   recurrence?: RecurrenceConfigIn | null;
   notes?: string | null;
+  ignore_in_totals?: boolean;
 }
 
 export interface TransactionPatchIn {
@@ -60,6 +61,7 @@ export interface TransactionPatchIn {
   category_id?: number | null;
   tag_ids?: number[] | null;
   notes?: string | null;
+  ignore_in_totals?: boolean | null;
 }
 
 export interface TransactionOut {
@@ -90,6 +92,7 @@ export interface TransactionOut {
   is_recurrence_override: boolean;
   tags: TagOut[];
   notes: string | null;
+  ignore_in_totals: boolean;
   has_attachment: boolean;
   attachment_filename: string | null;
   created_at: string;

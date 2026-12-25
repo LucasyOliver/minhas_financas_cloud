@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
@@ -76,6 +77,13 @@ def _concrete_fields(model: type[models.Model]) -> list[models.Field]:
 def _serialize_field_value(field: models.Field, value: Any) -> Any:
     if value is None:
         return None
+    if isinstance(field, models.JSONField):
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError:
+                return field.get_default() if field.has_default() else {}
+        return value
     if isinstance(field, models.BooleanField):
         if isinstance(value, bool):
             return value
@@ -136,6 +144,20 @@ def _deserialize_field_value(field: models.Field, value: Any) -> Any:
         if isinstance(field, (models.CharField, models.TextField)):
             return ''
         return None
+
+    if isinstance(field, models.JSONField):
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise DomainError(
+                    detail=(
+                        f'JSON inválido no campo {field.column}: {value!r}.'
+                    ),
+                    code='INVALID_BACKUP_ARCHIVE',
+                    status_code=400,
+                ) from exc
+        return value
 
     if isinstance(field, models.BooleanField):
         if isinstance(value, bool):
@@ -308,11 +330,26 @@ def extract_sqlite_to_portable_payload(sqlite_path: Path) -> dict[str, Any]:
                     f'SELECT {quoted_cols} FROM "{table_name}" {order_clause};'
                 )
                 rows: list[dict[str, Any]] = []
+                missing_fields = [
+                    field
+                    for field in fields
+                    if field.column not in selected_cols
+                ]
                 for db_row in cursor.fetchall():
                     item: dict[str, Any] = {}
                     for col in selected_cols:
                         field = fields_by_col[col]
                         item[col] = _serialize_field_value(field, db_row[col])
+                    for field in missing_fields:
+                        default_val = (
+                            field.get_default()
+                            if field.has_default()
+                            else None
+                        )
+                        item[field.column] = _serialize_field_value(
+                            field,
+                            default_val,
+                        )
                     rows.append(item)
                 tables[table_name] = rows
     except DomainError:

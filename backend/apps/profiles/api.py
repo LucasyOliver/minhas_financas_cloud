@@ -1,7 +1,13 @@
-from ninja import Router
+from ninja import Router, Status
 
 from apps.profiles import services
-from apps.profiles.schemas import ProfileIn, ProfileOut, ProfilePatchIn
+from apps.profiles.schemas import (
+    ProfileIn,
+    ProfileOut,
+    ProfilePatchIn,
+    ProfilePreferencesOut,
+    ProfilePreferencesPatchIn,
+)
 
 router = Router(tags=['Profiles'])
 
@@ -14,12 +20,24 @@ def list_profiles(request, include_archived: bool = False):
 @router.post('', response={201: ProfileOut})
 def create_profile(request, payload: ProfileIn):
     profile = services.create_profile(payload)
-    return 201, profile
+    return Status(201, profile)
 
 
 @router.patch('/{profile_id}', response=ProfileOut)
 def update_profile(request, profile_id: int, payload: ProfilePatchIn):
     return services.update_profile(profile_id=profile_id, payload=payload)
+
+
+@router.patch('/{profile_id}/preferences', response=ProfilePreferencesOut)
+def update_profile_preferences(
+    request,
+    profile_id: int,
+    payload: ProfilePreferencesPatchIn,
+):
+    return services.update_profile_preferences(
+        profile_id=profile_id,
+        payload=payload,
+    )
 
 
 @router.post('/{profile_id}/archive', response=ProfileOut)

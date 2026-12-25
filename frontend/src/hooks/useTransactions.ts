@@ -27,6 +27,7 @@ function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['cards'] });
   queryClient.invalidateQueries({ queryKey: ['budgets'] });
   queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  queryClient.invalidateQueries({ queryKey: ['balance-breakdown'] });
   queryClient.invalidateQueries({ queryKey: ['analytics'] });
   queryClient.invalidateQueries({ queryKey: ['reports'] });
   queryClient.invalidateQueries({ queryKey: ['tags'] });

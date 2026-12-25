@@ -24,6 +24,23 @@ export function useDashboard(params: {
   });
 }
 
+export function useBalanceBreakdown(
+  params: {
+    year: number;
+    month: number;
+    date_reference?: DateReference;
+    include_pending?: boolean;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { activeProfileId } = useAppState();
+  return useQuery({
+    queryKey: ['balance-breakdown', activeProfileId, params],
+    queryFn: () => reportsApi.getBalanceBreakdown(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
 export function useAnalyticsOverview(params: {
   year: number;
   month: number;
