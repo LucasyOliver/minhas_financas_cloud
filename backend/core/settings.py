@@ -114,6 +114,7 @@ else:
     }
 
 GCS_BUCKET_NAME = config('GCS_BUCKET_NAME', default='')
+AWESOMEAPI_API_KEY = config('AWESOMEAPI_API_KEY', default='').strip()
 AUTH_REQUIRED = config('AUTH_REQUIRED', default=True, cast=bool)
 
 SESSION_COOKIE_HTTPONLY = True

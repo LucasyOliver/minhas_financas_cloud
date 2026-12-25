@@ -6,6 +6,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
+
 logger = logging.getLogger(__name__)
 
 
@@ -73,6 +75,7 @@ class MarketQuotesClient:
         awesome_base_url: str | None = None,
         yahoo_base_url: str | None = None,
         timeout_seconds: float = 5.0,
+        awesome_api_key: str | None = None,
     ) -> None:
         default_awesome = 'https://economia.awesomeapi.com.br/json/last'
         default_yahoo = 'https://query1.finance.yahoo.com/v8/finance/chart'
@@ -81,15 +84,31 @@ class MarketQuotesClient:
         )
         self.__yahoo_base_url = (yahoo_base_url or default_yahoo).rstrip('/')
         self.__timeout_seconds = timeout_seconds
+        resolved = (
+            getattr(settings, 'AWESOMEAPI_API_KEY', '')
+            if awesome_api_key is None
+            else awesome_api_key
+        )
+        self.__awesome_api_key = (resolved or '').strip()
         self.__headers = {
             'User-Agent': 'MinhasFinancasCloud/1.0',
             'Accept': 'application/json',
         }
 
-    def __fetch_json(self, url: str, asset_code: str) -> Any:
+    def __fetch_json(
+        self,
+        url: str,
+        asset_code: str,
+        extra_headers: dict[str, str] | None = None,
+    ) -> Any:
+        headers = (
+            {**self.__headers, **extra_headers}
+            if extra_headers
+            else dict(self.__headers)
+        )
         request = urllib.request.Request(
             url,
-            headers=self.__headers,
+            headers=headers,
             method='GET',
         )
         try:
@@ -133,7 +152,16 @@ class MarketQuotesClient:
         asset: QuoteAssetDefinition,
     ) -> dict[str, Any]:
         url = f'{self.__awesome_base_url}/{asset.symbol_or_pair}'
-        payload = self.__fetch_json(url, asset.code)
+        extra_headers = (
+            {'x-api-key': self.__awesome_api_key}
+            if self.__awesome_api_key
+            else None
+        )
+        payload = self.__fetch_json(
+            url,
+            asset.code,
+            extra_headers=extra_headers,
+        )
         if not isinstance(payload, dict):
             raise MarketQuoteError(
                 f'Resposta inesperada da AwesomeAPI para {asset.code}.'

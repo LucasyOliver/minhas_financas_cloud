@@ -516,6 +516,92 @@ def test_quotes_client_parses_awesome_and_yahoo_isolated(
         client.fetch_quote('UNKNOWN')
 
 
+def test_quotes_client_sends_awesomeapi_key_header_only_to_awesomeapi(
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings.AWESOMEAPI_API_KEY = 'secret-test-key'
+    client = MarketQuotesClient(timeout_seconds=3.0)
+
+    captured_requests: list[tuple[str, dict[str, str]]] = []
+    awesome_payloads = {
+        '/USD-BRL': {'USDBRL': {'bid': '5.80', 'pctChange': '0.15'}},
+        '/EUR-BRL': {'EURBRL': {'bid': '6.20', 'pctChange': '-0.10'}},
+        '/BTC-BRL': {'BTCBRL': {'bid': '550000.00', 'pctChange': '1.25'}},
+    }
+
+    def _fake_urlopen(req: urllib.request.Request, timeout: float):
+        lowered_headers = {k.lower(): v for k, v in req.header_items()}
+        captured_requests.append((req.full_url, lowered_headers))
+        for suffix, payload in awesome_payloads.items():
+            if req.full_url.endswith(suffix):
+                return _FakeHttpResponse(payload)
+        if '%5EBVSP' in req.full_url:
+            return _FakeHttpResponse(
+                {
+                    'chart': {
+                        'result': [
+                            {
+                                'meta': {
+                                    'regularMarketPrice': 129500.0,
+                                    'chartPreviousClose': 128000.0,
+                                },
+                                'indicators': {
+                                    'quote': [{'close': [128000.0, 129500.0]}]
+                                },
+                            }
+                        ]
+                    }
+                }
+            )
+        raise AssertionError(f'URL inesperada: {req.full_url}')
+
+    monkeypatch.setattr(urllib.request, 'urlopen', _fake_urlopen)
+
+    for code in ('USD', 'EUR', 'BTC'):
+        quote = client.fetch_quote(code)
+        assert quote['code'] == code
+
+    ibov = client.fetch_quote('IBOV')
+    assert ibov['code'] == 'IBOV'
+    assert len(captured_requests) == 4
+
+    for url, headers in captured_requests[:3]:
+        assert headers.get('x-api-key') == 'secret-test-key'
+        assert 'secret-test-key' not in url
+        assert 'token=' not in url
+        assert '?' not in url
+
+    ibov_url, ibov_headers = captured_requests[3]
+    assert 'x-api-key' not in ibov_headers
+    assert 'secret-test-key' not in ibov_url
+
+
+def test_quotes_client_omits_api_key_header_when_setting_is_empty(
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings.AWESOMEAPI_API_KEY = ''
+    client = MarketQuotesClient(timeout_seconds=3.0)
+
+    captured: dict[str, Any] = {}
+
+    def _fake_urlopen(req: urllib.request.Request, timeout: float):
+        captured['url'] = req.full_url
+        captured['headers'] = {k.lower(): v for k, v in req.header_items()}
+        return _FakeHttpResponse(
+            {'USDBRL': {'bid': '5.75', 'pctChange': '0.10'}}
+        )
+
+    monkeypatch.setattr(urllib.request, 'urlopen', _fake_urlopen)
+
+    usd = client.fetch_quote('USD')
+    assert usd['code'] == 'USD'
+    assert usd['price'] == 5.75
+    assert 'x-api-key' not in captured['headers']
+    assert 'token=' not in captured['url']
+
+
 @pytest.mark.django_db
 def test_market_cache_entry_model_str_and_admin_registration() -> None:
     now = timezone.now()
