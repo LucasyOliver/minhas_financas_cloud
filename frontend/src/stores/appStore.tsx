@@ -15,6 +15,11 @@ interface AppStateContextValue {
   goToCurrentMonth: () => void;
   theme: ThemeMode;
   toggleTheme: () => void;
+  privacyMode: boolean;
+  setPrivacyMode: (enabled: boolean) => void;
+  togglePrivacyMode: () => void;
+  showPercentagesInPrivacy: boolean;
+  setShowPercentagesInPrivacy: (enabled: boolean) => void;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
   searchQuery: string;
@@ -34,6 +39,26 @@ const AppStateContext = React.createContext<AppStateContextValue | null>(null);
 
 const THEME_STORAGE_KEY = 'mf_theme';
 const SIDEBAR_STORAGE_KEY = 'mf_sidebar_collapsed';
+const PRIVACY_MODE_STORAGE_KEY = 'mf_privacy_mode';
+const PRIVACY_SHOW_PERCENTAGES_STORAGE_KEY = 'mf_privacy_show_percentages';
+
+function readStoredBoolean(key: string, defaultValue: boolean): boolean {
+  try {
+    const saved = window.localStorage.getItem(key);
+    if (saved === null) return defaultValue;
+    return saved === 'true';
+  } catch {
+    return defaultValue;
+  }
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore localStorage write errors (e.g. private browsing restrictions)
+  }
+}
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -81,8 +106,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState<boolean>(() => {
-    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    return readStoredBoolean(SIDEBAR_STORAGE_KEY, false);
   });
+
+  const [privacyMode, setPrivacyModeState] = React.useState<boolean>(() => {
+    return readStoredBoolean(PRIVACY_MODE_STORAGE_KEY, false);
+  });
+
+  const [showPercentagesInPrivacy, setShowPercentagesInPrivacyState] =
+    React.useState<boolean>(() => {
+      return readStoredBoolean(PRIVACY_SHOW_PERCENTAGES_STORAGE_KEY, true);
+    });
+
+  React.useEffect(() => {
+    writeStoredBoolean(PRIVACY_MODE_STORAGE_KEY, privacyMode);
+  }, [privacyMode]);
+
+  React.useEffect(() => {
+    writeStoredBoolean(
+      PRIVACY_SHOW_PERCENTAGES_STORAGE_KEY,
+      showPercentagesInPrivacy,
+    );
+  }, [showPercentagesInPrivacy]);
 
   React.useEffect(() => {
     const root = document.documentElement;
@@ -135,6 +180,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
+  const setPrivacyMode = React.useCallback((enabled: boolean) => {
+    setPrivacyModeState(enabled);
+  }, []);
+
+  const togglePrivacyMode = React.useCallback(() => {
+    setPrivacyModeState((prev) => !prev);
+  }, []);
+
+  const setShowPercentagesInPrivacy = React.useCallback((enabled: boolean) => {
+    setShowPercentagesInPrivacyState(enabled);
+  }, []);
+
   const toggleSidebar = React.useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -154,6 +211,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       goToCurrentMonth,
       theme,
       toggleTheme,
+      privacyMode,
+      setPrivacyMode,
+      togglePrivacyMode,
+      showPercentagesInPrivacy,
+      setShowPercentagesInPrivacy,
       sidebarCollapsed,
       toggleSidebar,
       searchQuery,
@@ -178,6 +240,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       goToCurrentMonth,
       theme,
       toggleTheme,
+      privacyMode,
+      setPrivacyMode,
+      togglePrivacyMode,
+      showPercentagesInPrivacy,
+      setShowPercentagesInPrivacy,
       sidebarCollapsed,
       toggleSidebar,
       searchQuery,

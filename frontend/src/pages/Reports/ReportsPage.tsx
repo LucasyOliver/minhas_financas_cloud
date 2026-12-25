@@ -26,6 +26,8 @@ import {
   X,
 } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -41,6 +43,7 @@ import {
   useSavedFilters,
   useUpdateSavedFilter,
 } from '@/hooks/useReports';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { useAppState } from '@/stores/appStore';
@@ -392,16 +395,25 @@ export function ReportsPage() {
     REPORT_TYPE_OPTIONS.find((opt) => opt.value === filter.report_type) ??
     REPORT_TYPE_OPTIONS[0];
 
+  const activeDomain: DomainKey =
+    filter.report_type === 'expense'
+      ? 'expenses'
+      : filter.report_type === 'income'
+        ? 'income'
+        : 'reports';
+  const activeTheme = getDomainTheme(activeDomain);
+
   return (
     <div className="flex flex-col gap-5 pb-8">
       {/* Top Action Bar (faithful to desktop7.png) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
+          <PageHeaderAccent domain={activeDomain} />
           <div>
             <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               Relatórios Avançados
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[var(--text-secondary)]">
               Combine período, referência de data, agrupamentos e filtros salvos
             </p>
           </div>
@@ -422,12 +434,11 @@ export function ReportsPage() {
             </Badge>
           </button>
 
-          {/* Primary Red Filtrar Pill (faithful to desktop7.png) */}
+          {/* Primary Contextual Filtrar Pill */}
           <Button
             type="button"
-            variant="destructive"
             onClick={handleRunReport}
-            className="rounded-full px-5 font-semibold"
+            className={cn('rounded-full px-5 font-semibold', activeTheme.cta)}
           >
             <Filter className="h-4 w-4" />
             Filtrar
@@ -464,7 +475,11 @@ export function ReportsPage() {
               className="h-9 appearance-none rounded-full border border-slate-200 bg-slate-50 pl-7 pr-8 text-xs font-semibold text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:bg-slate-900 dark:[color-scheme:dark] cursor-pointer"
             >
               {REPORT_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                >
                   {opt.label}
                 </option>
               ))}
@@ -496,7 +511,7 @@ export function ReportsPage() {
         <div
           role="tablist"
           aria-label="Seções de relatórios"
-          className="grid grid-cols-2 border-b border-slate-200/80 dark:border-slate-800"
+          className="grid grid-cols-2 border-b border-[var(--border-hairline)]"
         >
           <button
             type="button"
@@ -504,14 +519,20 @@ export function ReportsPage() {
             aria-selected={activeTab === 'filter'}
             onClick={() => setActiveTab('filter')}
             className={cn(
-              '-mb-px flex items-center justify-center gap-2 border-b-2 py-3.5 text-sm font-semibold transition-colors cursor-pointer',
+              'relative -mb-px flex items-center justify-center gap-2 py-3.5 text-sm font-semibold transition-colors cursor-pointer',
               activeTab === 'filter'
-                ? 'border-red-500 text-red-600 dark:border-red-400 dark:text-red-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                ? activeTheme.text
+                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
             <SlidersHorizontal className="h-4 w-4" />
             Filtro
+            {activeTab === 'filter' && (
+              <span
+                aria-hidden="true"
+                className={cn('absolute inset-x-0 bottom-0 h-0.5', activeTheme.bar)}
+              />
+            )}
           </button>
           <button
             type="button"
@@ -519,10 +540,10 @@ export function ReportsPage() {
             aria-selected={activeTab === 'saved'}
             onClick={() => setActiveTab('saved')}
             className={cn(
-              '-mb-px flex items-center justify-center gap-2 border-b-2 py-3.5 text-sm font-semibold transition-colors cursor-pointer',
+              'relative -mb-px flex items-center justify-center gap-2 py-3.5 text-sm font-semibold transition-colors cursor-pointer',
               activeTab === 'saved'
-                ? 'border-red-500 text-red-600 dark:border-red-400 dark:text-red-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                ? activeTheme.text
+                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
             <Bookmark className="h-4 w-4" />
@@ -531,6 +552,12 @@ export function ReportsPage() {
               <Badge variant="secondary" className="text-[11px]">
                 {sortedSavedFilters.length}
               </Badge>
+            )}
+            {activeTab === 'saved' && (
+              <span
+                aria-hidden="true"
+                className={cn('absolute inset-x-0 bottom-0 h-0.5', activeTheme.bar)}
+              />
             )}
           </button>
         </div>
@@ -601,8 +628,8 @@ export function ReportsPage() {
                 {/* Data de referência */}
                 <div>
                   <Label className="mb-2">Data de referência</Label>
-                  <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                    {DATE_REFERENCE_OPTIONS.map((opt, idx) => {
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
+                    {DATE_REFERENCE_OPTIONS.map((opt) => {
                       const active = filter.date_reference === opt.value;
                       return (
                         <button
@@ -610,11 +637,10 @@ export function ReportsPage() {
                           type="button"
                           onClick={() => updateFilter('date_reference', opt.value)}
                           className={cn(
-                            'py-2 text-xs font-semibold transition-colors cursor-pointer',
-                            idx > 0 && 'border-l border-slate-200 dark:border-slate-700',
+                            'rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer',
                             active
-                              ? 'bg-red-50 text-red-600 ring-1 ring-inset ring-red-300 dark:bg-red-950/40 dark:text-red-400 dark:ring-red-800'
-                              : 'bg-white text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
+                              ? activeTheme.pillActive
+                              : 'border-transparent text-slate-600 hover:bg-[var(--surface-card)]/70 dark:text-slate-300',
                           )}
                         >
                           {opt.label}
@@ -628,8 +654,8 @@ export function ReportsPage() {
                 <div className="space-y-3">
                   <div>
                     <Label className="mb-2">Situação</Label>
-                    <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                      {STATUS_OPTIONS.map((opt, idx) => {
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
+                      {STATUS_OPTIONS.map((opt) => {
                         const active = filter.status === opt.value;
                         return (
                           <button
@@ -648,11 +674,10 @@ export function ReportsPage() {
                               }))
                             }
                             className={cn(
-                              'py-2 text-xs font-semibold transition-colors cursor-pointer',
-                              idx > 0 && 'border-l border-slate-200 dark:border-slate-700',
+                              'rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer',
                               active
-                                ? 'bg-red-50 text-red-600 ring-1 ring-inset ring-red-300 dark:bg-red-950/40 dark:text-red-400 dark:ring-red-800'
-                                : 'bg-white text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
+                                ? activeTheme.pillActive
+                                : 'border-transparent text-slate-600 hover:bg-[var(--surface-card)]/70 dark:text-slate-300',
                             )}
                           >
                             {opt.label}
@@ -662,12 +687,12 @@ export function ReportsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-3.5 py-2.5">
                     <div>
                       <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
                         Considerar previsto
                       </span>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-[var(--text-secondary)]">
                         Incluir lançamentos pendentes no cálculo do relatório
                       </p>
                     </div>
@@ -703,7 +728,7 @@ export function ReportsPage() {
                       className={cn(
                         'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
                         filter.recurrence_types.length === 0
-                          ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
+                          ? activeTheme.pillActive
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300',
                       )}
                     >
@@ -719,7 +744,7 @@ export function ReportsPage() {
                           className={cn(
                             'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
                             selected
-                              ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
+                              ? activeTheme.pillActive
                               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300',
                           )}
                         >
@@ -745,7 +770,11 @@ export function ReportsPage() {
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                   >
                     {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
+                      <option
+                        key={opt.value}
+                        value={opt.value}
+                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                      >
                         {opt.label}
                       </option>
                     ))}
@@ -769,7 +798,7 @@ export function ReportsPage() {
                           className={cn(
                             'rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer',
                             active
-                              ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
+                              ? activeTheme.pillActive
                               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
                           )}
                         >
@@ -795,7 +824,7 @@ export function ReportsPage() {
                           className={cn(
                             'inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer',
                             active
-                              ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
+                              ? activeTheme.pillActive
                               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
                           )}
                         >
@@ -1072,8 +1101,8 @@ export function ReportsPage() {
                 </Button>
                 <Button
                   type="button"
-                  variant="destructive"
                   onClick={handleRunReport}
+                  className={activeTheme.cta}
                 >
                   <Filter className="h-4 w-4" />
                   Aplicar e gerar relatório
@@ -1107,27 +1136,14 @@ export function ReportsPage() {
             {!savedFiltersQuery.isLoading &&
               !savedFiltersQuery.isError &&
               sortedSavedFilters.length === 0 && (
-                <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-                    <FolderOpen className="h-6 w-6" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      Nenhum filtro salvo ainda
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Configure um relatório na aba &ldquo;Filtro&rdquo; e clique em{' '}
-                      <strong>Salvar</strong> para reutilizá-lo com um clique.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setActiveTab('filter')}
-                  >
-                    Configurar filtro
-                  </Button>
-                </div>
+                <EmptyState
+                  domain={activeDomain}
+                  icon={<FolderOpen className="h-6 w-6" />}
+                  title="Nenhum filtro salvo ainda"
+                  description='Configure um relatório na aba "Filtro" e clique em Salvar para reutilizá-lo com um clique.'
+                  actionLabel="Configurar filtro"
+                  onAction={() => setActiveTab('filter')}
+                />
               )}
 
             {!savedFiltersQuery.isLoading && sortedSavedFilters.length > 0 && (

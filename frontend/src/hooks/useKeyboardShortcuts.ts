@@ -55,6 +55,7 @@ export function useKeyboardShortcuts(
     setTransactionDrawerOpen,
     openTransactionDrawer,
     openCardExpenseDrawer,
+    togglePrivacyMode,
   } = useAppState();
 
   const awaitingGTargetRef = React.useRef<boolean>(false);
@@ -194,6 +195,13 @@ export function useKeyboardShortcuts(
         return;
       }
 
+      if (event.shiftKey && key === 'p') {
+        event.preventDefault();
+        clearGSequence();
+        togglePrivacyMode();
+        return;
+      }
+
       // Handle second key of `G` navigation chord
       if (awaitingGTargetRef.current) {
         const destination = G_NAVIGATION_MAP[key];
@@ -275,6 +283,7 @@ export function useKeyboardShortcuts(
     setShortcutsModalOpen,
     setTransactionDrawerOpen,
     shortcutsModalOpen,
+    togglePrivacyMode,
     transactionDrawerOpen,
   ]);
 }

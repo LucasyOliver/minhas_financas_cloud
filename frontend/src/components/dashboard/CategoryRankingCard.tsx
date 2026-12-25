@@ -1,4 +1,4 @@
-import { ExternalLink, MoreHorizontal } from 'lucide-react';
+import { BarChart3, ExternalLink, MoreHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bar,
@@ -12,9 +12,11 @@ import {
   YAxis,
 } from 'recharts';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatCentsToBRL } from '@/lib/currency';
+import { formatPercentBR } from '@/lib/currency';
 import { useAppState } from '@/stores/appStore';
 import type { DateReference } from '@/types/budgets';
 import type { CategoryRankItemOut, ReportFilterIn } from '@/types/reports';
@@ -48,28 +50,6 @@ function formatAxisTick(cents: number): string {
   return value.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 }
 
-function formatCompactSummary(cents: number): string {
-  const value = cents / 100;
-  if (Math.abs(value) >= 1_000_000) {
-    return `${(value / 1_000_000).toLocaleString('pt-BR', {
-      maximumFractionDigits: 2,
-    })} mi`;
-  }
-  if (Math.abs(value) >= 1_000) {
-    return `${(value / 1_000).toLocaleString('pt-BR', {
-      maximumFractionDigits: 2,
-    })} mil`;
-  }
-  return formatCentsToBRL(cents);
-}
-
-function formatPercentPT(percent: number): string {
-  return `${percent.toLocaleString('pt-BR', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })}%`;
-}
-
 function truncateLabel(text: string, maxLength = 13): string {
   if (text.length <= maxLength) return text;
   return `${text.slice(0, maxLength - 1)}…`;
@@ -78,9 +58,16 @@ function truncateLabel(text: string, maxLength = 13): string {
 interface BarTooltipProps {
   active?: boolean;
   payload?: Array<{ payload: CategoryRankItemOut }>;
+  privacyMode: boolean;
+  hidePercent: boolean;
 }
 
-function RankingTooltip({ active, payload }: BarTooltipProps) {
+function RankingTooltip({
+  active,
+  payload,
+  privacyMode,
+  hidePercent,
+}: BarTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const item = payload[0].payload;
 
@@ -95,10 +82,10 @@ function RankingTooltip({ active, payload }: BarTooltipProps) {
       </div>
       <div className="mt-1 flex items-center justify-between gap-4 text-slate-600 dark:text-slate-300">
         <span className="font-semibold tabular-nums">
-          {formatCentsToBRL(item.total_cents)}
+          {formatMoneyMasked(item.total_cents, privacyMode)}
         </span>
         <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums dark:bg-slate-800">
-          {formatPercentPT(item.percent)}
+          {hidePercent ? '••%' : formatPercentBR(item.percent)}
         </span>
       </div>
     </div>
@@ -112,6 +99,7 @@ interface CustomBarLabelProps {
   height?: number | string;
   value?: number | string;
   isDark: boolean;
+  hidePercent: boolean;
 }
 
 function CustomPercentLabel({
@@ -121,13 +109,14 @@ function CustomPercentLabel({
   height = 0,
   value = 0,
   isDark,
+  hidePercent,
 }: CustomBarLabelProps) {
   const nx = Number(x);
   const ny = Number(y);
   const nw = Number(width);
   const nh = Number(height);
   const numVal = Number(value);
-  const text = formatPercentPT(numVal);
+  const text = hidePercent ? '••%' : formatPercentBR(numVal);
 
   const fitsInside = nw >= 52;
   const textX = fitsInside ? nx + nw - 8 : nx + nw + 6;
@@ -158,8 +147,9 @@ export function CategoryRankingCard({
   includePending,
 }: CategoryRankingCardProps) {
   const navigate = useNavigate();
-  const { theme } = useAppState();
+  const { theme, privacyMode, showPercentagesInPrivacy } = useAppState();
   const isDark = theme === 'dark';
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const buildReportDetailFilter = (): ReportFilterIn => {
     const lastDay = new Date(year, month, 0).getDate();
@@ -196,7 +186,7 @@ export function CategoryRankingCard({
   const effectiveTotalCents = totalCents > 0 ? totalCents : shownSumCents;
   const sharePercent =
     effectiveTotalCents > 0
-      ? Math.min(100, Math.round((shownSumCents / effectiveTotalCents) * 100))
+      ? Math.min(100, (shownSumCents / effectiveTotalCents) * 100)
       : 0;
 
   const chartHeight = Math.max(176, displayedItems.length * 32 + 28);
@@ -231,14 +221,13 @@ export function CategoryRankingCard({
 
       <CardContent className="flex flex-1 flex-col justify-between pt-1">
         {displayedItems.length === 0 ? (
-          <div className="flex min-h-[180px] flex-col items-center justify-center gap-1.5 text-center">
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              Nenhuma despesa categorizada neste período.
-            </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
-              Adicione lançamentos de despesa para visualizar o ranking.
-            </p>
-          </div>
+          <EmptyState
+            compact
+            domain="expenses"
+            icon={<BarChart3 className="h-5 w-5" />}
+            title="Sem despesas categorizadas"
+            description="Adicione lançamentos de despesa neste período para visualizar o ranking."
+          />
         ) : (
           <>
             <div style={{ height: chartHeight }} className="w-full">
@@ -258,7 +247,11 @@ export function CategoryRankingCard({
                     type="number"
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={formatAxisTick}
+                    tickFormatter={(val: number) =>
+                      privacyMode
+                        ? formatMoneyMasked(val, true)
+                        : formatAxisTick(val)
+                    }
                     tick={{
                       fill: isDark ? '#94A3B8' : '#64748B',
                       fontSize: 11,
@@ -277,7 +270,12 @@ export function CategoryRankingCard({
                     }}
                   />
                   <Tooltip
-                    content={<RankingTooltip />}
+                    content={
+                      <RankingTooltip
+                        privacyMode={privacyMode}
+                        hidePercent={hidePercent}
+                      />
+                    }
                     cursor={{
                       fill: isDark
                         ? 'rgba(148, 163, 184, 0.08)'
@@ -318,6 +316,7 @@ export function CategoryRankingCard({
                           height={props.height}
                           value={props.value}
                           isDark={isDark}
+                          hidePercent={hidePercent}
                         />
                       )}
                     />
@@ -327,21 +326,25 @@ export function CategoryRankingCard({
             </div>
 
             <p
-              className="mt-2 text-center text-xs text-slate-500 dark:text-slate-400"
-              title={`Exibidas: ${formatCentsToBRL(shownSumCents)} de ${formatCentsToBRL(effectiveTotalCents)}`}
+              className="mt-2 text-center text-xs text-[var(--text-secondary)]"
+              title={
+                privacyMode
+                  ? 'Valores ocultos no modo privado'
+                  : `Exibidas: ${formatMoneyMasked(shownSumCents, false)} de ${formatMoneyMasked(effectiveTotalCents, false)}`
+              }
             >
               Essas categorias totalizam{' '}
-              <span className="font-medium text-slate-700 dark:text-slate-200">
-                {formatCompactSummary(shownSumCents)}
-              </span>
-              . Elas representam{' '}
-              <span className="font-medium text-slate-700 dark:text-slate-200">
-                {sharePercent}%
+              <MoneyValue cents={shownSumCents} size="xs" tone="default" />.
+              Elas representam{' '}
+              <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200">
+                {hidePercent ? '••%' : formatPercentBR(sharePercent)}
               </span>{' '}
               do total de{' '}
-              <span className="font-medium text-slate-700 dark:text-slate-200">
-                {formatCompactSummary(effectiveTotalCents)}
-              </span>
+              <MoneyValue
+                cents={effectiveTotalCents}
+                size="xs"
+                tone="default"
+              />
               .
             </p>
           </>

@@ -1,11 +1,14 @@
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, Target } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatCentsToBRL } from '@/lib/currency';
+import { formatPercentBR } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
+import { useAppState } from '@/stores/appStore';
 import type { BudgetEvaluatedOut } from '@/types/budgets';
 
 interface BudgetsSummaryCardProps {
@@ -26,6 +29,8 @@ export function BudgetsSummaryCard({
   todayMarkerPercent,
 }: BudgetsSummaryCardProps) {
   const navigate = useNavigate();
+  const { privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const expenseBudgets = budgets.filter((b) => b.budget_type === 'expense');
   const displayedBudgets = (
@@ -57,19 +62,15 @@ export function BudgetsSummaryCard({
 
       <CardContent className="pt-1">
         {displayedBudgets.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Nenhum orçamento de despesa ativo neste mês.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/budgets')}
-            >
-              Configurar orçamentos
-            </Button>
-          </div>
+          <EmptyState
+            compact
+            domain="budgets"
+            icon={<Target className="h-5 w-5" />}
+            title="Nenhum orçamento ativo"
+            description="Configure limites mensais por categoria para acompanhar seus gastos."
+            actionLabel="Configurar orçamentos"
+            onAction={() => navigate('/budgets')}
+          />
         ) : (
           <div className="space-y-2">
             {/* Container relativo para a linha vertical tracejada "Hoje" alinhada exatamente às barras */}
@@ -89,7 +90,7 @@ export function BudgetsSummaryCard({
                     style={{ left: `${clampedToday}%` }}
                   />
                   <span
-                    className="absolute bottom-0 -translate-x-1/2 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    className="absolute bottom-0 -translate-x-1/2 rounded-md border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
                     style={{
                       left: `${Math.min(92, Math.max(8, clampedToday))}%`,
                     }}
@@ -132,15 +133,14 @@ export function BudgetsSummaryCard({
                           {budget.name}
                         </span>
                         <span
-                          className={cn(
-                            'shrink-0 text-xs font-semibold tabular-nums',
-                            isOver
-                              ? 'text-red-600 dark:text-red-400'
-                              : 'text-emerald-600 dark:text-emerald-400',
-                          )}
-                          title={`Saldo previsto do orçamento: ${formatCentsToBRL(budget.projected_balance_cents)}`}
+                          className="shrink-0"
+                          title={`Saldo previsto do orçamento: ${formatMoneyMasked(budget.projected_balance_cents, privacyMode)}`}
                         >
-                          {formatCentsToBRL(budget.projected_balance_cents)}
+                          <MoneyValue
+                            cents={budget.projected_balance_cents}
+                            size="xs"
+                            tone={isOver ? 'expense' : 'income'}
+                          />
                         </span>
                       </div>
 
@@ -156,10 +156,21 @@ export function BudgetsSummaryCard({
                         />
                       </div>
 
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="truncate tabular-nums">
-                          {formatCentsToBRL(budget.spent_total_cents)} de{' '}
-                          {formatCentsToBRL(budget.limit_cents)}
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                        <span className="inline-flex items-baseline gap-1 truncate">
+                          <MoneyValue
+                            cents={budget.spent_total_cents}
+                            size="xs"
+                            tone="muted"
+                            className="text-[11px]"
+                          />
+                          <span>de</span>
+                          <MoneyValue
+                            cents={budget.limit_cents}
+                            size="xs"
+                            tone="muted"
+                            className="text-[11px]"
+                          />
                         </span>
                         <span
                           className={cn(
@@ -170,7 +181,9 @@ export function BudgetsSummaryCard({
                               'text-amber-600 dark:text-amber-400',
                           )}
                         >
-                          {Math.round(rawPercent)}%
+                          {hidePercent
+                            ? '••%'
+                            : formatPercentBR(Math.round(rawPercent))}
                         </span>
                       </div>
                     </div>

@@ -34,12 +34,16 @@ import {
   YAxis,
 } from 'recharts';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/form-controls';
 import { useAnalyticsOverview, useCategoryEvolution } from '@/hooks/useReports';
-import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { MONTH_NAMES_PT } from '@/lib/currency';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { useAppState } from '@/stores/appStore';
@@ -105,10 +109,6 @@ function formatCompactReais(reais: number): string {
   return `${sign}${Math.round(abs)}`;
 }
 
-function formatCompactCents(cents: number): string {
-  return formatCompactReais(cents / 100);
-}
-
 function withAlpha(hex: string, alphaHex: string): string {
   if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
     return `${hex}${alphaHex}`;
@@ -117,14 +117,15 @@ function withAlpha(hex: string, alphaHex: string): string {
 }
 
 interface CustomPieLabelProps {
-  cx?: number;
-  cy?: number;
+  cx?: number | string;
+  cy?: number | string;
   midAngle?: number;
-  innerRadius?: number;
-  outerRadius?: number;
+  innerRadius?: number | string;
+  outerRadius?: number | string;
   percent?: number;
   sharePercent?: number;
   payload?: { sharePercent?: number };
+  hidePercent?: boolean;
 }
 
 function renderDonutSliceLabel({
@@ -136,6 +137,7 @@ function renderDonutSliceLabel({
   percent = 0,
   sharePercent,
   payload,
+  hidePercent = false,
 }: CustomPieLabelProps) {
   const effectivePercent =
     typeof sharePercent === 'number'
@@ -146,9 +148,13 @@ function renderDonutSliceLabel({
 
   if (effectivePercent < 6) return null;
   const radian = Math.PI / 180;
-  const radius = innerRadius + (outerRadius - innerRadius) * 0.52;
-  const x = cx + radius * Math.cos(-midAngle * radian);
-  const y = cy + radius * Math.sin(-midAngle * radian);
+  const nCx = Number(cx);
+  const nCy = Number(cy);
+  const nInner = Number(innerRadius);
+  const nOuter = Number(outerRadius);
+  const radius = nInner + (nOuter - nInner) * 0.52;
+  const x = nCx + radius * Math.cos(-midAngle * radian);
+  const y = nCy + radius * Math.sin(-midAngle * radian);
   return (
     <text
       x={x}
@@ -158,7 +164,7 @@ function renderDonutSliceLabel({
       dominantBaseline="central"
       className="text-[11px] font-semibold"
     >
-      {formatPercentBR(effectivePercent)}
+      {hidePercent ? '••%' : formatPercentBR(effectivePercent)}
     </text>
   );
 }
@@ -179,7 +185,8 @@ function LoadingCardSkeleton({ height = 'h-[360px]' }: { height?: string }) {
 
 export function AnalyticsPage() {
   const navigate = useNavigate();
-  const { year, month } = useAppState();
+  const { year, month, privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const [activeTab, setActiveTab] = React.useState<AnalyticsTab>('expense');
   const [dateReference, setDateReference] = React.useState<DateReference>('due');
@@ -281,9 +288,9 @@ export function AnalyticsPage() {
       ...item,
       valueReais: item.total_cents / 100,
       fillColor: item.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
-      percentText: formatPercentBR(item.percent),
+      percentText: hidePercent ? '••%' : formatPercentBR(item.percent),
     }));
-  }, [overview?.category_ranking]);
+  }, [hidePercent, overview?.category_ranking]);
 
   const rankingSubtotalCents = React.useMemo(
     () => rankingData.reduce((acc, item) => acc + item.total_cents, 0),
@@ -393,39 +400,60 @@ export function AnalyticsPage() {
 
   const isExpenseTab = activeTab === 'expense';
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} / ${year}`;
+  const activeDomain: DomainKey =
+    activeTab === 'expense'
+      ? 'expenses'
+      : activeTab === 'income'
+        ? 'income'
+        : 'analytics';
+  const activeTheme = getDomainTheme(activeDomain);
 
   return (
     <div className="flex flex-col gap-5 pb-8">
+      {/* Cabeçalho discreto com acento contextual dinâmico por aba */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <PageHeaderAccent domain={activeDomain} />
+          <div className="flex items-center gap-2">
+            <h1 className="text-base font-semibold tracking-tight text-slate-800 dark:text-slate-100">
+              Gráficos & Análises
+            </h1>
+            <span className="text-xs text-slate-400 dark:text-slate-500">·</span>
+            <span className="text-xs font-medium text-[var(--text-secondary)]">
+              {monthLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* Top Tabs Bar (faithful to desktop3.png) */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)]">
         <div
           role="tablist"
           aria-label="Tipo de análise gráfica"
-          className="grid grid-cols-3 border-b border-slate-200/80 dark:border-slate-800"
+          className="grid grid-cols-3 border-b border-[var(--border-hairline)]"
         >
           {(
             [
               {
                 id: 'expense' as const,
                 label: 'Despesas',
-                activeClass:
-                  'border-red-500 text-red-600 dark:border-red-400 dark:text-red-400',
+                domain: 'expenses' as DomainKey,
               },
               {
                 id: 'income' as const,
                 label: 'Receitas',
-                activeClass:
-                  'border-emerald-500 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400',
+                domain: 'income' as DomainKey,
               },
               {
                 id: 'other' as const,
                 label: 'Outros',
-                activeClass:
-                  'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400',
+                domain: 'analytics' as DomainKey,
               },
             ] as const
           ).map((tab) => {
             const isActive = activeTab === tab.id;
+            const tabTheme = getDomainTheme(tab.domain);
             return (
               <button
                 key={tab.id}
@@ -434,13 +462,22 @@ export function AnalyticsPage() {
                 aria-selected={isActive}
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  'relative -mb-px border-b-2 py-3.5 text-center text-sm font-semibold transition-colors cursor-pointer',
+                  'relative -mb-px py-3.5 text-center text-sm font-semibold transition-colors cursor-pointer',
                   isActive
-                    ? tab.activeClass
-                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                    ? tabTheme.text
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                 )}
               >
                 {tab.label}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute inset-x-0 bottom-0 h-0.5',
+                      tabTheme.bar,
+                    )}
+                  />
+                )}
               </button>
             );
           })}
@@ -448,24 +485,24 @@ export function AnalyticsPage() {
 
         {/* Discreet filter controls bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
             <Calendar className="h-3.5 w-3.5 text-slate-400" />
             <span className="font-medium text-slate-700 dark:text-slate-200">
               {monthLabel}
             </span>
             <span className="text-slate-300 dark:text-slate-700">•</span>
             <span className="font-medium">Data de referência:</span>
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+            <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-0.5">
               {DATE_REFERENCE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setDateReference(opt.value)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                     dateReference === opt.value
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                      ? activeTheme.pillActive
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                   )}
                 >
                   {opt.label}
@@ -566,15 +603,13 @@ export function AnalyticsPage() {
             </CardHeader>
             <CardContent className="flex flex-1 flex-col justify-between gap-4">
               {rankingData.length === 0 ? (
-                <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-slate-400 dark:text-slate-500">
-                  <BarChart3 className="h-9 w-9 opacity-40" />
-                  <p className="text-sm font-medium">
-                    Sem {isExpenseTab ? 'despesas' : 'receitas'} registradas neste período
-                  </p>
-                  <p className="text-xs">
-                    Altere o mês, a data de referência ou ative &ldquo;Considerar previsto&rdquo;.
-                  </p>
-                </div>
+                <EmptyState
+                  compact
+                  domain={activeDomain}
+                  icon={<BarChart3 className="h-5 w-5" />}
+                  title={`Sem ${isExpenseTab ? 'despesas' : 'receitas'} neste período`}
+                  description='Altere o mês, a data de referência ou ative "Considerar previsto" para consultar outros lançamentos.'
+                />
               ) : (
                 <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-12">
                   {/* Left: Horizontal BarChart */}
@@ -594,7 +629,11 @@ export function AnalyticsPage() {
                           />
                           <XAxis
                             type="number"
-                            tickFormatter={formatCompactReais}
+                            tickFormatter={(val: number) =>
+                              privacyMode
+                                ? formatMoneyMasked(Math.round(val * 100), true)
+                                : formatCompactReais(val)
+                            }
                             tick={{ fontSize: 11, fill: '#94A3B8' }}
                             axisLine={false}
                             tickLine={false}
@@ -618,7 +657,7 @@ export function AnalyticsPage() {
                                     {row.name}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({row.percentText})
+                                    {formatMoneyMasked(row.total_cents, privacyMode)} ({row.percentText})
                                   </p>
                                 </div>
                               );
@@ -660,26 +699,32 @@ export function AnalyticsPage() {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
-                    <p className="mt-2 px-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    <p className="mt-2 px-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                       Essas categorias totalizam{' '}
-                      <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                        {formatCompactCents(rankingSubtotalCents)}
-                      </strong>
+                      <MoneyValue
+                        cents={rankingSubtotalCents}
+                        size="xs"
+                        tone="default"
+                      />
                       . Elas representam{' '}
-                      <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                        {formatPercentBR(rankingSharePercent)}
+                      <strong className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                        {hidePercent
+                          ? '••%'
+                          : formatPercentBR(rankingSharePercent)}
                       </strong>{' '}
                       do total de{' '}
-                      <strong className="font-semibold text-slate-700 dark:text-slate-200">
-                        {formatCompactCents(overview.total_cents)}
-                      </strong>
+                      <MoneyValue
+                        cents={overview.total_cents}
+                        size="xs"
+                        tone="default"
+                      />
                       .
                     </p>
                   </div>
 
                   {/* Right: Clickable category list */}
-                  <div className="rounded-xl bg-slate-50/90 p-2 dark:bg-slate-800/40 md:col-span-6">
-                    <div className="divide-y divide-slate-200/70 dark:divide-slate-700/60">
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-2 md:col-span-6">
+                    <div className="divide-y divide-[var(--border-hairline)]">
                       {rankingData.map((cat) => {
                         const isSelected = selectedCategoryId === cat.category_id;
                         return (
@@ -697,8 +742,8 @@ export function AnalyticsPage() {
                             className={cn(
                               'flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 transition-colors cursor-pointer',
                               isSelected
-                                ? 'bg-white shadow-xs ring-1 ring-blue-500/40 dark:bg-slate-800 dark:ring-blue-400/40'
-                                : 'hover:bg-white/70 dark:hover:bg-slate-800/70',
+                                ? 'bg-[var(--surface-card)] shadow-xs ring-1 ring-blue-500/40 dark:ring-blue-400/40'
+                                : 'hover:bg-[var(--surface-card)]/70',
                             )}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
@@ -712,9 +757,11 @@ export function AnalyticsPage() {
                                 <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
                                   {cat.name}
                                 </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
-                                  {formatCentsToBRL(cat.total_cents)}
-                                </p>
+                                <MoneyValue
+                                  cents={cat.total_cents}
+                                  size="xs"
+                                  tone="muted"
+                                />
                               </div>
                             </div>
 
@@ -763,11 +810,17 @@ export function AnalyticsPage() {
                 <CardTitle>
                   {isExpenseTab ? 'Categoria Despesa' : 'Categoria Receita'}
                 </CardTitle>
-                <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {formatCentsToBRL(
-                    evolution?.total_cents ?? selectedCategoryMeta?.total_cents ?? 0,
-                  )}
-                </p>
+                <div className="mt-0.5">
+                  <MoneyValue
+                    cents={
+                      evolution?.total_cents ??
+                      selectedCategoryMeta?.total_cents ??
+                      0
+                    }
+                    size="xs"
+                    tone="muted"
+                  />
+                </div>
               </div>
               <div className="flex items-center gap-1">
                 {selectedCategoryId !== null && (
@@ -834,7 +887,7 @@ export function AnalyticsPage() {
                             value={cat.category_id}
                             className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                           >
-                            {cat.name} — {formatCentsToBRL(cat.total_cents)}
+                            {cat.name} — {formatMoneyMasked(cat.total_cents, privacyMode)}
                           </option>
                         ))
                       )}
@@ -902,10 +955,13 @@ export function AnalyticsPage() {
 
               {/* Chart or Subcategories Breakdown */}
               {selectedCategoryId === null ? (
-                <div className="flex h-[220px] flex-col items-center justify-center gap-2 text-center text-slate-400">
-                  <TrendingUp className="h-8 w-8 opacity-40" />
-                  <p className="text-sm">Selecione uma categoria para ver sua evolução.</p>
-                </div>
+                <EmptyState
+                  compact
+                  domain={activeDomain}
+                  icon={<TrendingUp className="h-5 w-5" />}
+                  title="Selecione uma categoria"
+                  description="Escolha uma categoria acima para acompanhar sua evolução diária ou mensal."
+                />
               ) : evolutionQuery.isLoading ? (
                 <div className="h-[220px] w-full animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
               ) : showSubcategories ? (
@@ -917,7 +973,7 @@ export function AnalyticsPage() {
                       return (
                         <div
                           key={sub.category_id}
-                          className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-3"
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
@@ -930,11 +986,15 @@ export function AnalyticsPage() {
                               <span>{sub.name}</span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                {formatCentsToBRL(sub.total_cents)}
-                              </span>
+                              <MoneyValue
+                                cents={sub.total_cents}
+                                size="xs"
+                                tone="default"
+                              />
                               <Badge variant="secondary" className="text-[10px]">
-                                {formatPercentBR(sub.percent)}
+                                {hidePercent
+                                  ? '••%'
+                                  : formatPercentBR(sub.percent)}
                               </Badge>
                             </div>
                           </div>
@@ -951,19 +1011,15 @@ export function AnalyticsPage() {
                       );
                     })
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-400">
-                      <Layers className="h-7 w-7 opacity-40" />
-                      <p className="text-sm font-medium">
-                        Sem subcategorias com movimentação neste período
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setShowSubcategories(false)}
-                        className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-                      >
-                        Voltar ao gráfico de evolução
-                      </button>
-                    </div>
+                    <EmptyState
+                      compact
+                      domain={activeDomain}
+                      icon={<Layers className="h-5 w-5" />}
+                      title="Sem subcategorias no período"
+                      description="Nenhuma subcategoria teve movimentação para esta categoria."
+                      actionLabel="Voltar à evolução"
+                      onAction={() => setShowSubcategories(false)}
+                    />
                   )}
                 </div>
               ) : (
@@ -998,11 +1054,15 @@ export function AnalyticsPage() {
                         interval={granularity === 'daily' ? 1 : 0}
                       />
                       <YAxis
-                        tickFormatter={formatCompactReais}
+                        tickFormatter={(val: number) =>
+                          privacyMode
+                            ? formatMoneyMasked(Math.round(val * 100), true)
+                            : formatCompactReais(val)
+                        }
                         tick={{ fontSize: 11, fill: '#94A3B8' }}
                         axisLine={false}
                         tickLine={false}
-                        width={46}
+                        width={privacyMode ? 58 : 46}
                       />
                       <Tooltip
                         content={({ active, payload }) => {
@@ -1014,7 +1074,7 @@ export function AnalyticsPage() {
                                 {granularity === 'daily' ? `Dia ${pt.label}` : pt.label} ({pt.period})
                               </p>
                               <p className="mt-0.5 font-medium" style={{ color: evolutionColor }}>
-                                {formatCentsToBRL(pt.total_cents)}
+                                {formatMoneyMasked(pt.total_cents, privacyMode)}
                               </p>
                             </div>
                           );
@@ -1065,11 +1125,13 @@ export function AnalyticsPage() {
                   }
                 />
               ) : recurrenceChartData.length === 0 ? (
-                <div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-slate-400">
-                  <p className="text-sm font-medium">
-                    Sem dados de recorrência neste período
-                  </p>
-                </div>
+                <EmptyState
+                  compact
+                  domain="income"
+                  icon={<BarChart3 className="h-5 w-5" />}
+                  title="Sem dados de recorrência"
+                  description="Nenhuma receita registrada neste período para agrupar por recorrência."
+                />
               ) : (
                 <>
                   <div className="relative mx-auto h-[210px] w-full max-w-[280px]">
@@ -1087,7 +1149,9 @@ export function AnalyticsPage() {
                           strokeWidth={2}
                           stroke="#ffffff"
                           labelLine={false}
-                          label={renderDonutSliceLabel}
+                          label={(props) =>
+                            renderDonutSliceLabel({ ...props, hidePercent })
+                          }
                         >
                           {recurrenceChartData.map((entry) => (
                             <Cell key={entry.key} fill={entry.color} />
@@ -1103,7 +1167,11 @@ export function AnalyticsPage() {
                                   {row.name}
                                 </p>
                                 <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                  {formatCentsToBRL(row.cents)} ({formatPercentBR(row.sharePercent)})
+                                  {formatMoneyMasked(row.cents, privacyMode)} (
+                                  {hidePercent
+                                    ? '••%'
+                                    : formatPercentBR(row.sharePercent)}
+                                  )
                                 </p>
                               </div>
                             );
@@ -1112,14 +1180,16 @@ export function AnalyticsPage() {
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {formatCentsToBRL(overview.recurrence_breakdown.total_cents)}
-                      </span>
+                      <MoneyValue
+                        cents={overview.recurrence_breakdown.total_cents}
+                        size="sm"
+                        tone="default"
+                      />
                     </div>
                   </div>
 
                   {/* Recurrence legend list */}
-                  <div className="divide-y divide-slate-200/70 rounded-xl bg-slate-50/90 px-3 py-1 dark:divide-slate-700/60 dark:bg-slate-800/40">
+                  <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-3 py-1">
                     {recurrenceItems.map((row) => (
                       <button
                         key={row.key}
@@ -1142,12 +1212,18 @@ export function AnalyticsPage() {
                             {row.name}
                           </span>
                           <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
-                            ({formatPercentBR(row.sharePercent)})
+                            (
+                            {hidePercent
+                              ? '••%'
+                              : formatPercentBR(row.sharePercent)}
+                            )
                           </span>
                         </div>
-                        <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                          {formatCentsToBRL(row.cents)}
-                        </span>
+                        <MoneyValue
+                          cents={row.cents}
+                          size="sm"
+                          tone="default"
+                        />
                       </button>
                     ))}
                   </div>
@@ -1190,11 +1266,14 @@ export function AnalyticsPage() {
                   onSelectCategory={setSelectedCategoryId}
                 />
               ) : categoryDonutData.length === 0 ? (
-                <div className="flex h-64 w-full flex-col items-center justify-center gap-2 text-center text-slate-400">
-                  <p className="text-sm font-medium">
-                    Sem categorias para exibir neste período
-                  </p>
-                </div>
+                <EmptyState
+                  compact
+                  domain="income"
+                  icon={<Tag className="h-5 w-5" />}
+                  title="Sem categorias neste período"
+                  description="Nenhuma receita categorizada foi encontrada para o filtro atual."
+                  className="w-full"
+                />
               ) : (
                 <div className="grid w-full grid-cols-1 items-center gap-4 md:grid-cols-12">
                   {/* Left: Category Donut */}
@@ -1213,7 +1292,9 @@ export function AnalyticsPage() {
                           strokeWidth={2}
                           stroke="#ffffff"
                           labelLine={false}
-                          label={renderDonutSliceLabel}
+                          label={(props) =>
+                            renderDonutSliceLabel({ ...props, hidePercent })
+                          }
                           onClick={(entry) => {
                             const catId = (entry as unknown as { category_id?: number })
                               ?.category_id;
@@ -1246,7 +1327,11 @@ export function AnalyticsPage() {
                                   {row.name}
                                 </p>
                                 <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                  {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.sharePercent)})
+                                  {formatMoneyMasked(row.total_cents, privacyMode)} (
+                                  {hidePercent
+                                    ? '••%'
+                                    : formatPercentBR(row.sharePercent)}
+                                  )
                                 </p>
                               </div>
                             );
@@ -1255,15 +1340,17 @@ export function AnalyticsPage() {
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {formatCentsToBRL(overview.total_cents)}
-                      </span>
+                      <MoneyValue
+                        cents={overview.total_cents}
+                        size="sm"
+                        tone="default"
+                      />
                     </div>
                   </div>
 
                   {/* Right: Scrollable category list */}
-                  <div className="max-h-[260px] overflow-y-auto rounded-xl bg-slate-50/90 p-2 dark:bg-slate-800/40 md:col-span-6">
-                    <div className="divide-y divide-slate-200/70 dark:divide-slate-700/60">
+                  <div className="max-h-[260px] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-2 md:col-span-6">
+                    <div className="divide-y divide-[var(--border-hairline)]">
                       {categoryDonutData.map((cat) => {
                         const isSelected = selectedCategoryId === cat.category_id;
                         return (
@@ -1274,8 +1361,8 @@ export function AnalyticsPage() {
                             className={cn(
                               'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer',
                               isSelected
-                                ? 'bg-white shadow-xs ring-1 ring-blue-500/40 dark:bg-slate-800 dark:ring-blue-400/40'
-                                : 'hover:bg-white/70 dark:hover:bg-slate-800/70',
+                                ? 'bg-[var(--surface-card)] shadow-xs ring-1 ring-blue-500/40 dark:ring-blue-400/40'
+                                : 'hover:bg-[var(--surface-card)]/70',
                             )}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
@@ -1289,9 +1376,11 @@ export function AnalyticsPage() {
                                 <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
                                   {cat.name}
                                 </p>
-                                <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                                  {formatCentsToBRL(cat.total_cents)}
-                                </p>
+                                <MoneyValue
+                                  cents={cat.total_cents}
+                                  size="xs"
+                                  tone="muted"
+                                />
                               </div>
                             </div>
                             <span
@@ -1301,7 +1390,9 @@ export function AnalyticsPage() {
                                 color: cat.fillColor,
                               }}
                             >
-                              {formatPercentBR(cat.sharePercent)}
+                              {hidePercent
+                                ? '••%'
+                                : formatPercentBR(cat.sharePercent)}
                             </span>
                           </button>
                         );
@@ -1323,13 +1414,16 @@ export function AnalyticsPage() {
             <Card>
               <CardContent className="flex items-start justify-between gap-4 pt-5">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-secondary)]">
                     Valor poupado
                   </p>
-                  <p className="mt-1.5 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                    {formatCentsToBRL(overview.transfers_summary.saved_cents)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <MoneyValue
+                    cents={overview.transfers_summary.saved_cents}
+                    size="lg"
+                    tone="income"
+                    className="mt-1.5 text-2xl"
+                  />
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     Transferido para reservas fora do saldo geral
                   </p>
                 </div>
@@ -1342,13 +1436,16 @@ export function AnalyticsPage() {
             <Card>
               <CardContent className="flex items-start justify-between gap-4 pt-5">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-secondary)]">
                     Retiradas / Resgates
                   </p>
-                  <p className="mt-1.5 text-2xl font-bold text-amber-600 dark:text-amber-400">
-                    {formatCentsToBRL(overview.transfers_summary.withdrawal_cents)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <MoneyValue
+                    cents={overview.transfers_summary.withdrawal_cents}
+                    size="lg"
+                    tone="inherit"
+                    className="mt-1.5 text-2xl text-amber-600 dark:text-amber-400"
+                  />
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     Resgatado de contas fora do saldo geral
                   </p>
                 </div>
@@ -1361,13 +1458,16 @@ export function AnalyticsPage() {
             <Card>
               <CardContent className="flex items-start justify-between gap-4 pt-5">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-secondary)]">
                     Transferências neutras
                   </p>
-                  <p className="mt-1.5 text-2xl font-bold text-slate-800 dark:text-slate-100">
-                    {formatCentsToBRL(overview.transfers_summary.neutral_transfer_cents)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <MoneyValue
+                    cents={overview.transfers_summary.neutral_transfer_cents}
+                    size="lg"
+                    tone="default"
+                    className="mt-1.5 text-2xl"
+                  />
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     Movimentações internas sem impacto no saldo global
                   </p>
                 </div>
@@ -1383,7 +1483,7 @@ export function AnalyticsPage() {
             <CardHeader>
               <div>
                 <CardTitle>Fluxo de caixa (últimos 6 meses)</CardTitle>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   Comparativo mensal de receitas, despesas e saldo líquido
                 </p>
               </div>
@@ -1409,12 +1509,13 @@ export function AnalyticsPage() {
             </CardHeader>
             <CardContent>
               {cashFlowData.length === 0 ? (
-                <div className="flex h-72 flex-col items-center justify-center gap-2 text-slate-400">
-                  <BarChart3 className="h-9 w-9 opacity-40" />
-                  <p className="text-sm font-medium">
-                    Sem dados de fluxo de caixa no período
-                  </p>
-                </div>
+                <EmptyState
+                  compact
+                  domain="analytics"
+                  icon={<BarChart3 className="h-5 w-5" />}
+                  title="Sem dados de fluxo de caixa"
+                  description="Nenhuma movimentação registrada nos últimos 6 meses."
+                />
               ) : (
                 <div className="h-[340px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -1434,11 +1535,15 @@ export function AnalyticsPage() {
                         tickLine={false}
                       />
                       <YAxis
-                        tickFormatter={formatCompactReais}
+                        tickFormatter={(val: number) =>
+                          privacyMode
+                            ? formatMoneyMasked(Math.round(val * 100), true)
+                            : formatCompactReais(val)
+                        }
                         tick={{ fontSize: 11, fill: '#94A3B8' }}
                         axisLine={false}
                         tickLine={false}
-                        width={56}
+                        width={privacyMode ? 62 : 56}
                       />
                       <Tooltip
                         cursor={{ fill: 'rgba(148,163,184,0.08)' }}
@@ -1455,16 +1560,16 @@ export function AnalyticsPage() {
                                   <span className="text-emerald-600 dark:text-emerald-400">
                                     Receitas
                                   </span>
-                                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatCentsToBRL(row.income_cents)}
+                                  <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                                    {formatMoneyMasked(row.income_cents, privacyMode)}
                                   </span>
                                 </p>
                                 <p className="flex items-center justify-between gap-4">
                                   <span className="text-red-600 dark:text-red-400">
                                     Despesas
                                   </span>
-                                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatCentsToBRL(row.expense_cents)}
+                                  <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                                    {formatMoneyMasked(row.expense_cents, privacyMode)}
                                   </span>
                                 </p>
                                 <p className="flex items-center justify-between gap-4 border-t border-slate-100 pt-1 dark:border-slate-800">
@@ -1473,13 +1578,15 @@ export function AnalyticsPage() {
                                   </span>
                                   <span
                                     className={cn(
-                                      'font-bold',
-                                      row.balance_cents >= 0
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-red-600 dark:text-red-400',
+                                      'font-bold tabular-nums',
+                                      privacyMode
+                                        ? 'text-slate-700 dark:text-slate-300'
+                                        : row.balance_cents >= 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : 'text-red-600 dark:text-red-400',
                                     )}
                                   >
-                                    {formatCentsToBRL(row.balance_cents)}
+                                    {formatMoneyMasked(row.balance_cents, privacyMode)}
                                   </span>
                                 </p>
                               </div>

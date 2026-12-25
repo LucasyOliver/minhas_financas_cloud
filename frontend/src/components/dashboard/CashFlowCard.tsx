@@ -1,4 +1,4 @@
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, TrendingUp } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bar,
@@ -11,9 +11,16 @@ import {
   YAxis,
 } from 'recharts';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatCentsToBRL } from '@/lib/currency';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  SubCard,
+} from '@/components/ui/card';
 import { useAppState } from '@/stores/appStore';
 import type { CashFlowPointOut } from '@/types/reports';
 
@@ -48,9 +55,15 @@ interface CashFlowTooltipProps {
     value: number;
     color: string;
   }>;
+  privacyMode: boolean;
 }
 
-function CashFlowTooltip({ active, label, payload }: CashFlowTooltipProps) {
+function CashFlowTooltip({
+  active,
+  label,
+  payload,
+  privacyMode,
+}: CashFlowTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
   return (
@@ -72,7 +85,7 @@ function CashFlowTooltip({ active, label, payload }: CashFlowTooltipProps) {
               <span>{entry.name}</span>
             </span>
             <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatCentsToBRL(Number(entry.value ?? 0))}
+              {formatMoneyMasked(Number(entry.value ?? 0), privacyMode)}
             </span>
           </div>
         ))}
@@ -83,7 +96,7 @@ function CashFlowTooltip({ active, label, payload }: CashFlowTooltipProps) {
 
 export function CashFlowCard({ data }: CashFlowCardProps) {
   const navigate = useNavigate();
-  const { theme } = useAppState();
+  const { theme, privacyMode } = useAppState();
   const isDark = theme === 'dark';
 
   const hasData =
@@ -94,6 +107,13 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
         pt.expense_cents !== 0 ||
         pt.balance_cents !== 0,
     );
+
+  const periodIncomeCents = data.reduce((sum, pt) => sum + pt.income_cents, 0);
+  const periodExpenseCents = data.reduce(
+    (sum, pt) => sum + pt.expense_cents,
+    0,
+  );
+  const periodBalanceCents = periodIncomeCents - periodExpenseCents;
 
   return (
     <Card>
@@ -113,31 +133,64 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
 
       <CardContent className="space-y-3 pt-1">
         {!hasData ? (
-          <div className="flex h-[180px] items-center justify-center text-center text-sm text-slate-500 dark:text-slate-400">
-            Sem movimentações registradas nos últimos meses.
-          </div>
+          <EmptyState
+            compact
+            domain="analytics"
+            icon={<TrendingUp className="h-5 w-5" />}
+            title="Sem movimentações no fluxo"
+            description="Registre receitas ou despesas nos meses recentes para visualizar a evolução."
+          />
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500" />
-                Receitas
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-xs bg-red-500" />
-                Despesas
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-0.5 w-3 rounded-full bg-blue-600 dark:bg-blue-400" />
-                Saldo
-              </span>
-            </div>
+            <SubCard className="grid grid-cols-3 gap-2 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span className="h-2 w-2 shrink-0 rounded-xs bg-emerald-500" />
+                  <span className="truncate">Receitas</span>
+                </p>
+                <MoneyValue
+                  cents={periodIncomeCents}
+                  size="xs"
+                  tone="income"
+                  className="mt-0.5 max-w-full truncate"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span className="h-2 w-2 shrink-0 rounded-xs bg-red-500" />
+                  <span className="truncate">Despesas</span>
+                </p>
+                <MoneyValue
+                  cents={periodExpenseCents}
+                  size="xs"
+                  tone="expense"
+                  className="mt-0.5 max-w-full truncate"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span className="h-0.5 w-2.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
+                  <span className="truncate">Saldo</span>
+                </p>
+                <MoneyValue
+                  cents={periodBalanceCents}
+                  size="xs"
+                  tone="balance"
+                  className="mt-0.5 max-w-full truncate"
+                />
+              </div>
+            </SubCard>
 
             <div className="h-[190px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={data}
-                  margin={{ top: 6, right: 6, left: -16, bottom: 0 }}
+                  margin={{
+                    top: 6,
+                    right: 6,
+                    left: privacyMode ? 4 : -16,
+                    bottom: 0,
+                  }}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -156,14 +209,19 @@ export function CashFlowCard({ data }: CashFlowCardProps) {
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={formatYAxisTick}
+                    width={privacyMode ? 58 : 48}
+                    tickFormatter={(val: number) =>
+                      privacyMode
+                        ? formatMoneyMasked(val, true)
+                        : formatYAxisTick(val)
+                    }
                     tick={{
                       fill: isDark ? '#94A3B8' : '#64748B',
                       fontSize: 11,
                     }}
                   />
                   <Tooltip
-                    content={<CashFlowTooltip />}
+                    content={<CashFlowTooltip privacyMode={privacyMode} />}
                     cursor={{
                       fill: isDark
                         ? 'rgba(148, 163, 184, 0.08)'

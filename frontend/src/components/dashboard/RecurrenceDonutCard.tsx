@@ -1,10 +1,22 @@
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import {
+  ChevronRight,
+  MoreHorizontal,
+  PieChart as PieChartIcon,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatCentsToBRL, formatPercentBR } from '@/lib/currency';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  SubCard,
+} from '@/components/ui/card';
+import { formatPercentBR } from '@/lib/currency';
 import { useAppState } from '@/stores/appStore';
 import type { RecurrenceBreakdownOut } from '@/types/reports';
 import type { RecurrenceType } from '@/types/transactions';
@@ -24,9 +36,16 @@ interface RecurrenceSlice {
 interface SliceTooltipProps {
   active?: boolean;
   payload?: Array<{ payload: RecurrenceSlice }>;
+  privacyMode: boolean;
+  hidePercent: boolean;
 }
 
-function RecurrenceTooltip({ active, payload }: SliceTooltipProps) {
+function RecurrenceTooltip({
+  active,
+  payload,
+  privacyMode,
+  hidePercent,
+}: SliceTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const item = payload[0].payload;
 
@@ -41,10 +60,10 @@ function RecurrenceTooltip({ active, payload }: SliceTooltipProps) {
       </div>
       <div className="mt-1 flex items-center justify-between gap-4 text-slate-600 dark:text-slate-300">
         <span className="font-semibold tabular-nums">
-          {formatCentsToBRL(item.amountCents)}
+          {formatMoneyMasked(item.amountCents, privacyMode)}
         </span>
         <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums dark:bg-slate-800">
-          {formatPercentBR(item.sharePercent)}
+          {hidePercent ? '••%' : formatPercentBR(item.sharePercent)}
         </span>
       </div>
     </div>
@@ -60,6 +79,7 @@ interface PieLabelArgs {
   percent?: number;
   sharePercent?: number;
   payload?: RecurrenceSlice;
+  hidePercent: boolean;
 }
 
 const RADIAN = Math.PI / 180;
@@ -73,6 +93,7 @@ function renderInnerPercentLabel({
   percent = 0,
   sharePercent,
   payload,
+  hidePercent,
 }: PieLabelArgs) {
   const resolvedPercent =
     typeof sharePercent === 'number'
@@ -99,15 +120,15 @@ function renderInnerPercentLabel({
       fontSize={10}
       fontWeight={700}
     >
-      {formatPercentBR(resolvedPercent)}
+      {hidePercent ? '••%' : formatPercentBR(resolvedPercent)}
     </text>
   );
 }
 
 export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
   const navigate = useNavigate();
-  const { theme } = useAppState();
-  const isDark = theme === 'dark';
+  const { privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const slices: RecurrenceSlice[] = [
     {
@@ -153,11 +174,19 @@ export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
       </CardHeader>
 
       <CardContent className="space-y-4 pt-1">
-        <div className="relative mx-auto h-[196px] w-full max-w-[230px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              {hasData ? (
-                <>
+        {!hasData ? (
+          <EmptyState
+            compact
+            domain="expenses"
+            icon={<PieChartIcon className="h-5 w-5" />}
+            title="Sem despesas no período"
+            description="Registre despesas para acompanhar a divisão entre fixas, parceladas e variáveis."
+          />
+        ) : (
+          <>
+            <div className="relative mx-auto h-[196px] w-full max-w-[230px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
                   <Pie
                     data={nonZeroSlices}
                     dataKey="amountCents"
@@ -171,7 +200,12 @@ export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
                     startAngle={90}
                     endAngle={-270}
                     labelLine={false}
-                    label={renderInnerPercentLabel}
+                    label={(props) =>
+                      renderInnerPercentLabel({
+                        ...props,
+                        hidePercent,
+                      })
+                    }
                     isAnimationActive={false}
                   >
                     {nonZeroSlices.map((slice) => (
@@ -185,59 +219,60 @@ export function RecurrenceDonutCard({ data }: RecurrenceDonutCardProps) {
                       />
                     ))}
                   </Pie>
-                  <Tooltip content={<RecurrenceTooltip />} />
-                </>
-              ) : (
-                <Pie
-                  data={[{ name: 'Sem despesas', value: 1 }]}
-                  dataKey="value"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={56}
-                  outerRadius={86}
-                  stroke="none"
-                  isAnimationActive={false}
-                >
-                  <Cell fill={isDark ? '#1E293B' : '#E2E8F0'} />
-                </Pie>
-              )}
-            </PieChart>
-          </ResponsiveContainer>
+                  <Tooltip
+                    content={
+                      <RecurrenceTooltip
+                        privacyMode={privacyMode}
+                        hidePercent={hidePercent}
+                      />
+                    }
+                  />
+                </PieChart>
+              </ResponsiveContainer>
 
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="max-w-[106px] truncate text-sm font-bold text-slate-800 tabular-nums dark:text-slate-100">
-              {formatCentsToBRL(data.total_cents)}
-            </span>
-          </div>
-        </div>
-
-        <div className="divide-y divide-slate-200/70 rounded-xl bg-slate-50/90 px-2 py-1 dark:divide-slate-700/60 dark:bg-slate-800/50">
-          {slices.map((slice) => (
-            <button
-              key={slice.key}
-              type="button"
-              onClick={() =>
-                navigate(`/transactions?recurrence_type=${slice.key}`)
-              }
-              className="group flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-sm transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <span className="flex items-center gap-2.5 font-medium text-slate-700 dark:text-slate-200">
-                <span
-                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: slice.color }}
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <MoneyValue
+                  cents={data.total_cents}
+                  size="sm"
+                  tone="default"
+                  className="max-w-[106px] truncate"
                 />
-                <span>{slice.label}</span>
-                <span className="text-xs font-normal text-slate-400 tabular-nums dark:text-slate-500">
-                  {formatPercentBR(slice.sharePercent)}
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums dark:text-slate-100">
-                <span>{formatCentsToBRL(slice.amountCents)}</span>
-                <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300" />
-              </span>
-            </button>
-          ))}
-        </div>
+              </div>
+            </div>
+
+            <SubCard className="divide-y divide-[var(--border-hairline)] p-1.5">
+              {slices.map((slice) => (
+                <button
+                  key={slice.key}
+                  type="button"
+                  onClick={() =>
+                    navigate(`/transactions?recurrence_type=${slice.key}`)
+                  }
+                  className="group flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-sm transition-colors hover:bg-[var(--surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 font-medium text-slate-700 dark:text-slate-200">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: slice.color }}
+                    />
+                    <span>{slice.label}</span>
+                    <span className="text-xs font-normal text-slate-400 tabular-nums dark:text-slate-500">
+                      {hidePercent ? '••%' : formatPercentBR(slice.sharePercent)}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <MoneyValue
+                      cents={slice.amountCents}
+                      size="sm"
+                      tone="default"
+                    />
+                    <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300" />
+                  </span>
+                </button>
+              ))}
+            </SubCard>
+          </>
+        )}
       </CardContent>
     </Card>
   );

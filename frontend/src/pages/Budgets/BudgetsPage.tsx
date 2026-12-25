@@ -15,12 +15,17 @@ import {
   X,
 } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { MoneyValue } from '@/components/shared/MoneyValue';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, SubCard } from '@/components/ui/card';
 import { useArchiveBudget, useBudgets } from '@/hooks/useBudgets';
 import { useCards } from '@/hooks/useCards';
 import { useTags } from '@/hooks/useCategories';
-import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { MONTH_NAMES_PT } from '@/lib/currency';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { BudgetFormDialog } from '@/pages/Budgets/BudgetFormDialog';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
@@ -35,18 +40,6 @@ function formatPercentLabel(value: number): string {
     return `${rounded}%`;
   }
   return `${rounded.toFixed(1).replace('.', ',')}%`;
-}
-
-function getBalanceColorClass(cents: number): string {
-  if (cents > 0) return 'text-emerald-600 dark:text-emerald-400';
-  if (cents < 0) return 'text-red-500 dark:text-red-400';
-  return 'text-slate-500 dark:text-slate-400';
-}
-
-function getProjectedColorClass(cents: number): string {
-  if (cents > 0) return 'text-emerald-500 dark:text-emerald-400';
-  if (cents < 0) return 'text-red-400 dark:text-red-400';
-  return 'text-slate-500 dark:text-slate-400';
 }
 
 function getProgressBarColor(budget: BudgetEvaluatedOut): string {
@@ -135,6 +128,57 @@ export function BudgetsPage() {
   const currentMonthBR = `${String(month).padStart(2, '0')}/${year}`;
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
 
+  const activeDomain: DomainKey =
+    activeTab === 'expense' ? 'expenses' : 'income';
+  const theme = getDomainTheme(activeDomain);
+  const expensesTheme = getDomainTheme('expenses');
+  const incomeTheme = getDomainTheme('income');
+
+  const summaryMetrics = React.useMemo(() => {
+    if (sortedItems.length === 0) return null;
+    const generalBudget = sortedItems.find((b) => b.scope === 'general');
+    if (generalBudget) {
+      return {
+        isGeneral: true,
+        limitCents: generalBudget.limit_cents,
+        spentTotalCents: generalBudget.spent_total_cents,
+        spentEffectiveCents: generalBudget.spent_effective_cents,
+        currentBalanceCents: generalBudget.current_balance_cents,
+        projectedBalanceCents: generalBudget.projected_balance_cents,
+        utilizationPercent: generalBudget.utilization_percent,
+      };
+    }
+
+    const totals = sortedItems.reduce(
+      (acc, item) => ({
+        limitCents: acc.limitCents + item.limit_cents,
+        spentTotalCents: acc.spentTotalCents + item.spent_total_cents,
+        spentEffectiveCents: acc.spentEffectiveCents + item.spent_effective_cents,
+        currentBalanceCents: acc.currentBalanceCents + item.current_balance_cents,
+        projectedBalanceCents:
+          acc.projectedBalanceCents + item.projected_balance_cents,
+      }),
+      {
+        limitCents: 0,
+        spentTotalCents: 0,
+        spentEffectiveCents: 0,
+        currentBalanceCents: 0,
+        projectedBalanceCents: 0,
+      },
+    );
+
+    const utilizationPercent =
+      totals.limitCents > 0
+        ? (totals.spentTotalCents / totals.limitCents) * 100
+        : 0;
+
+    return {
+      isGeneral: false,
+      ...totals,
+      utilizationPercent,
+    };
+  }, [sortedItems]);
+
   const handleCreate = () => {
     setActionError(null);
     setConfirmArchiveId(null);
@@ -196,16 +240,19 @@ export function BudgetsPage() {
     <div className="flex min-h-full flex-col gap-4">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Orçamentos
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Planejamento e acompanhamento mensal — {monthLabel}
-            {data
-              ? ` · ${sortedItems.length} ${sortedItems.length === 1 ? 'orçamento' : 'orçamentos'}`
-              : ''}
-          </p>
+        <div className="flex items-stretch gap-3">
+          <PageHeaderAccent domain={activeDomain} />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Orçamentos
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Planejamento e acompanhamento mensal — {monthLabel}
+              {data
+                ? ` · ${sortedItems.length} ${sortedItems.length === 1 ? 'orçamento' : 'orçamentos'}`
+                : ''}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -223,12 +270,83 @@ export function BudgetsPage() {
             </Badge>
           )}
 
-          <Button onClick={handleCreate}>
+          <Button onClick={handleCreate} className={theme.cta}>
             <Plus className="h-4 w-4" />
             Novo orçamento
           </Button>
         </div>
       </div>
+
+      {/* Resumo superior do período */}
+      {!isError && !isLoading && summaryMetrics && (
+        <Card className="p-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                {summaryMetrics.isGeneral
+                  ? 'Limite geral'
+                  : 'Limite somado'}
+              </span>
+              <MoneyValue
+                cents={summaryMetrics.limitCents}
+                size="lg"
+                tone="default"
+              />
+              <span className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+                Utilização: {formatPercentLabel(summaryMetrics.utilizationPercent)}
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                {activeTab === 'expense' ? 'Gasto no período' : 'Recebido no período'}
+              </span>
+              <MoneyValue
+                cents={summaryMetrics.spentTotalCents}
+                size="lg"
+                tone={activeTab === 'expense' ? 'expense' : 'income'}
+              />
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Efetivado:{' '}
+                <MoneyValue
+                  cents={summaryMetrics.spentEffectiveCents}
+                  size="xs"
+                  tone="muted"
+                  className="text-[11px]"
+                />
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Restante atual
+              </span>
+              <MoneyValue
+                cents={summaryMetrics.currentBalanceCents}
+                size="lg"
+                tone="auto"
+              />
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Considerando lançamentos efetivados
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Saldo previsto
+              </span>
+              <MoneyValue
+                cents={summaryMetrics.projectedBalanceCents}
+                size="lg"
+                tone="auto"
+              />
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Considerando efetivados e pendentes
+              </span>
+            </SubCard>
+          </div>
+        </Card>
+      )}
 
       {actionError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
@@ -247,13 +365,13 @@ export function BudgetsPage() {
         </div>
       )}
 
-      {/* Container principal com Abas Despesas / Receitas estilo desktop5.png */}
-      <div className="flex-1 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        {/* Abas superiores limpas */}
+      {/* Container principal com Abas Despesas / Receitas */}
+      <Card className="flex-1 overflow-hidden">
+        {/* Abas superiores limpas com acento contextual */}
         <div
           role="tablist"
           aria-label="Tipo de orçamento"
-          className="grid grid-cols-2 border-b border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900"
+          className="grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--surface-card)]"
         >
           <button
             type="button"
@@ -266,13 +384,18 @@ export function BudgetsPage() {
             className={cn(
               'relative py-3.5 text-center text-sm font-medium transition-colors cursor-pointer',
               activeTab === 'expense'
-                ? 'text-red-600 dark:text-red-400'
+                ? cn(expensesTheme.text, 'bg-red-500/8 dark:bg-red-400/10')
                 : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
             Despesas
             {activeTab === 'expense' && (
-              <span className="absolute inset-x-0 bottom-0 h-0.5 bg-red-500 dark:bg-red-400" />
+              <span
+                className={cn(
+                  'absolute inset-x-0 bottom-0 h-0.5',
+                  expensesTheme.bar,
+                )}
+              />
             )}
           </button>
 
@@ -287,13 +410,18 @@ export function BudgetsPage() {
             className={cn(
               'relative py-3.5 text-center text-sm font-medium transition-colors cursor-pointer',
               activeTab === 'income'
-                ? 'text-emerald-600 dark:text-emerald-400'
+                ? cn(incomeTheme.text, 'bg-emerald-500/8 dark:bg-emerald-400/10')
                 : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
             Receitas
             {activeTab === 'income' && (
-              <span className="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-500 dark:bg-emerald-400" />
+              <span
+                className={cn(
+                  'absolute inset-x-0 bottom-0 h-0.5',
+                  incomeTheme.bar,
+                )}
+              />
             )}
           </button>
         </div>
@@ -399,30 +527,31 @@ export function BudgetsPage() {
                   ))
                 ) : sortedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-16 text-center">
-                      <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-                          <Percent className="h-5 w-5" />
-                        </div>
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                          {trimmedSearch
+                    <td colSpan={7} className="p-0">
+                      <EmptyState
+                        domain={activeDomain}
+                        icon={<Percent className="h-5 w-5" />}
+                        title={
+                          trimmedSearch
                             ? 'Nenhum orçamento encontrado para a busca'
                             : activeTab === 'expense'
                               ? 'Nenhum orçamento de despesas neste mês'
-                              : 'Nenhum orçamento de receitas neste mês'}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {trimmedSearch
+                              : 'Nenhum orçamento de receitas neste mês'
+                        }
+                        description={
+                          trimmedSearch
                             ? 'Tente outro termo ou limpe o filtro de pesquisa.'
-                            : 'Crie um orçamento geral ou por categoria para acompanhar seus gastos e metas mensais.'}
-                        </p>
-                        {!trimmedSearch && (
-                          <Button size="sm" className="mt-2" onClick={handleCreate}>
-                            <Plus className="h-3.5 w-3.5" />
-                            Criar orçamento
-                          </Button>
-                        )}
-                      </div>
+                            : 'Crie um orçamento geral ou por categoria para acompanhar seus gastos e metas mensais.'
+                        }
+                        actionLabel={
+                          trimmedSearch ? 'Limpar busca' : '+ Novo orçamento'
+                        }
+                        onAction={
+                          trimmedSearch
+                            ? () => setSearchQuery('')
+                            : handleCreate
+                        }
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -522,33 +651,50 @@ export function BudgetsPage() {
                         </td>
 
                         {/* Orçamento */}
-                        <td className="px-4 py-3.5 text-right tabular-nums text-slate-700 dark:text-slate-300">
-                          {formatCentsToBRL(budget.limit_cents)}
+                        <td className="px-4 py-3.5 text-right">
+                          <MoneyValue
+                            cents={budget.limit_cents}
+                            size="sm"
+                            tone="default"
+                          />
                         </td>
 
                         {/* Despesas / Receitas */}
-                        <td className="px-4 py-3.5 text-right tabular-nums">
-                          <div className="text-slate-700 dark:text-slate-200">
-                            {formatCentsToBRL(budget.spent_total_cents)}
+                        <td className="px-4 py-3.5 text-right">
+                          <div>
+                            <MoneyValue
+                              cents={budget.spent_total_cents}
+                              size="sm"
+                              tone="default"
+                            />
                           </div>
                           {hasPendingDiff && (
                             <div
-                              className="text-[11px] text-slate-400 dark:text-slate-500"
+                              className="mt-0.5 text-[11px] text-[var(--text-secondary)]"
                               title="Valor efetivado no período"
                             >
-                              Efet.: {formatCentsToBRL(budget.spent_effective_cents)}
+                              Efet.:{' '}
+                              <MoneyValue
+                                cents={budget.spent_effective_cents}
+                                size="xs"
+                                tone="muted"
+                                className="text-[11px]"
+                              />
                             </div>
                           )}
                         </td>
 
                         {/* Saldo atual */}
-                        <td
-                          className={cn(
-                            'px-4 py-3.5 text-right font-medium tabular-nums',
-                            getBalanceColorClass(budget.current_balance_cents),
-                          )}
-                        >
-                          {formatCentsToBRL(budget.current_balance_cents)}
+                        <td className="px-4 py-3.5 text-right">
+                          <MoneyValue
+                            cents={budget.current_balance_cents}
+                            size="sm"
+                            tone={
+                              budget.current_balance_cents === 0
+                                ? 'muted'
+                                : 'auto'
+                            }
+                          />
                         </td>
 
                         {/* Utilização (barra + marcador Hoje + %) */}
@@ -598,13 +744,16 @@ export function BudgetsPage() {
                         </td>
 
                         {/* Saldo previsto */}
-                        <td
-                          className={cn(
-                            'px-4 py-3.5 text-right tabular-nums',
-                            getProjectedColorClass(budget.projected_balance_cents),
-                          )}
-                        >
-                          {formatCentsToBRL(budget.projected_balance_cents)}
+                        <td className="px-4 py-3.5 text-right">
+                          <MoneyValue
+                            cents={budget.projected_balance_cents}
+                            size="sm"
+                            tone={
+                              budget.projected_balance_cents === 0
+                                ? 'muted'
+                                : 'auto'
+                            }
+                          />
                         </td>
 
                         {/* Ações */}
@@ -700,7 +849,7 @@ export function BudgetsPage() {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
       <BudgetFormDialog
         open={dialogOpen}

@@ -68,6 +68,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: 'Focar busca rápida (ou abrir paleta)',
         combos: [['/']],
       },
+      {
+        label: 'Alternar Modo Privado (ocultar valores)',
+        combos: [['Shift', 'P']],
+      },
       { label: 'Exibir atalhos de teclado', combos: [['?']] },
       {
         label: 'Fechar modal, drawer ou limpar busca',

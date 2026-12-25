@@ -16,11 +16,16 @@ import {
   X,
 } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { MoneyValue } from '@/components/shared/MoneyValue';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, SubCard } from '@/components/ui/card';
 import { Label, Switch } from '@/components/ui/form-controls';
 import { useAccounts, useArchiveAccount } from '@/hooks/useAccounts';
-import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { MONTH_NAMES_PT } from '@/lib/currency';
+import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import {
   AccountFormDialog,
@@ -32,27 +37,11 @@ import { useAppState } from '@/stores/appStore';
 import type { AccountSummaryOut } from '@/types/accounts';
 import { ApiError } from '@/types/common';
 
-function getSignedColorClass(cents: number): string {
-  if (cents > 0) return 'text-emerald-600 dark:text-emerald-400';
-  if (cents < 0) return 'text-red-600 dark:text-red-400';
-  return 'text-slate-500 dark:text-slate-400';
-}
-
-function getPositiveFlowColorClass(cents: number): string {
-  if (cents > 0) return 'text-emerald-600 dark:text-emerald-400';
-  if (cents < 0) return 'text-red-600 dark:text-red-400';
-  return 'text-slate-500 dark:text-slate-400';
-}
-
-function getOutflowColorClass(cents: number): string {
-  if (cents > 0) return 'text-red-600 dark:text-red-400';
-  return 'text-slate-500 dark:text-slate-400';
-}
-
 export function AccountsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { year, month, searchQuery, setSearchQuery } = useAppState();
+  const theme = getDomainTheme('accounts');
   const [showArchived, setShowArchived] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingAccount, setEditingAccount] = React.useState<AccountSummaryOut | null>(null);
@@ -115,19 +104,26 @@ export function AccountsPage() {
   };
 
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
+  const offBalanceCents =
+    totals.all_accounts_balance_cents - totals.current_balance_cents;
+  const hasOffBalance =
+    offBalanceCents !== 0 || items.some((account) => !account.include_in_balance);
 
   return (
     <div className="flex min-h-full flex-col gap-4">
       {/* Cabeçalho e controles */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Contas
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Visão mensal de saldos e movimentações — {monthLabel}
-            {data ? ` · ${items.length} ${items.length === 1 ? 'conta' : 'contas'}` : ''}
-          </p>
+        <div className="flex items-stretch gap-3">
+          <PageHeaderAccent domain="accounts" />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Contas
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Visão mensal de saldos e movimentações — {monthLabel}
+              {data ? ` · ${items.length} ${items.length === 1 ? 'conta' : 'contas'}` : ''}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -145,7 +141,7 @@ export function AccountsPage() {
             </Badge>
           )}
 
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-1.5">
             <Switch
               id="toggle-archived-accounts"
               checked={showArchived}
@@ -159,12 +155,112 @@ export function AccountsPage() {
             </Label>
           </div>
 
-          <Button onClick={handleCreate}>
+          <Button onClick={handleCreate} className={theme.cta}>
             <Plus className="h-4 w-4" />
             Nova conta
           </Button>
         </div>
       </div>
+
+      {/* KPIs de resumo de saldos */}
+      {!isError && (isLoading || items.length > 0) && (
+        <Card className="p-3.5">
+          {isLoading ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <SubCard key={idx} className="animate-pulse space-y-2">
+                  <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-6 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+                </SubCard>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={cn(
+                'grid grid-cols-1 gap-3 sm:grid-cols-2',
+                hasOffBalance ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
+              )}
+            >
+              <SubCard className="flex flex-col justify-between gap-1">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Saldo atual
+                </span>
+                <MoneyValue
+                  cents={totals.current_balance_cents}
+                  tone="auto"
+                  size="lg"
+                />
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Contas incluídas no saldo geral
+                </span>
+              </SubCard>
+
+              <SubCard className="flex flex-col justify-between gap-1">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Saldo previsto
+                </span>
+                <MoneyValue
+                  cents={totals.projected_balance_cents}
+                  tone="auto"
+                  size="lg"
+                />
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Projeção ao final de {monthLabel}
+                </span>
+              </SubCard>
+
+              <SubCard className="flex flex-col justify-between gap-1">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Efetivadas no mês
+                </span>
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <PlusCircle className="h-3.5 w-3.5 text-emerald-500" />
+                    <MoneyValue
+                      cents={totals.income_effective_cents}
+                      tone="income"
+                      size="sm"
+                    />
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <MinusCircle className="h-3.5 w-3.5 text-red-500" />
+                    <MoneyValue
+                      cents={totals.expense_effective_cents}
+                      tone="expense"
+                      size="sm"
+                    />
+                  </span>
+                </div>
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Receitas e despesas efetivadas
+                </span>
+              </SubCard>
+
+              {hasOffBalance && (
+                <SubCard className="flex flex-col justify-between gap-1">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    Saldo fora do geral
+                  </span>
+                  <MoneyValue
+                    cents={offBalanceCents}
+                    tone="muted"
+                    size="lg"
+                  />
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    Todas listadas:{' '}
+                    <MoneyValue
+                      cents={totals.all_accounts_balance_cents}
+                      tone="muted"
+                      size="xs"
+                      className="text-[11px]"
+                    />
+                  </span>
+                </SubCard>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
 
       {actionError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
@@ -182,8 +278,8 @@ export function AccountsPage() {
         </div>
       )}
 
-      {/* Tabela principal estilo desktop4.png */}
-      <div className="flex-1 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      {/* Tabela principal */}
+      <Card className="flex-1 overflow-hidden">
         {isError ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
             <AlertCircle className="h-8 w-8 text-red-500" />
@@ -237,28 +333,29 @@ export function AccountsPage() {
                   ))
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-6 py-16 text-center">
-                      <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-                          <Landmark className="h-5 w-5" />
-                        </div>
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                          {trimmedSearch
+                    <td colSpan={9} className="p-0">
+                      <EmptyState
+                        domain="accounts"
+                        icon={<Landmark className="h-5 w-5" />}
+                        title={
+                          trimmedSearch
                             ? 'Nenhuma conta encontrada para a busca'
-                            : 'Nenhuma conta cadastrada neste perfil'}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {trimmedSearch
+                            : 'Nenhuma conta cadastrada neste perfil'
+                        }
+                        description={
+                          trimmedSearch
                             ? 'Tente outro termo ou limpe o filtro de pesquisa.'
-                            : 'Crie sua primeira conta bancária ou carteira para começar a controlar saldos.'}
-                        </p>
-                        {!trimmedSearch && (
-                          <Button size="sm" className="mt-2" onClick={handleCreate}>
-                            <Plus className="h-3.5 w-3.5" />
-                            Criar primeira conta
-                          </Button>
-                        )}
-                      </div>
+                            : 'Crie sua primeira conta bancária ou carteira para começar a controlar saldos.'
+                        }
+                        actionLabel={
+                          trimmedSearch ? 'Limpar busca' : '+ Nova conta'
+                        }
+                        onAction={
+                          trimmedSearch
+                            ? () => setSearchQuery('')
+                            : handleCreate
+                        }
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -313,75 +410,88 @@ export function AccountsPage() {
                       </td>
 
                       {/* Saldo inicial */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getSignedColorClass(account.opening_balance_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.opening_balance_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.opening_balance_cents}
+                          size="sm"
+                          tone={
+                            account.opening_balance_cents === 0
+                              ? 'muted'
+                              : 'auto'
+                          }
+                        />
                       </td>
 
                       {/* Receitas */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getPositiveFlowColorClass(account.income_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.income_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.income_cents}
+                          size="sm"
+                          tone={
+                            account.income_cents === 0 ? 'muted' : 'auto'
+                          }
+                        />
                       </td>
 
                       {/* Despesas */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getOutflowColorClass(account.expense_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.expense_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.expense_cents}
+                          size="sm"
+                          tone={
+                            account.expense_cents > 0 ? 'expense' : 'muted'
+                          }
+                        />
                       </td>
 
                       {/* Transf. cred. */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getPositiveFlowColorClass(account.transfer_in_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.transfer_in_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.transfer_in_cents}
+                          size="sm"
+                          tone={
+                            account.transfer_in_cents === 0 ? 'muted' : 'auto'
+                          }
+                        />
                       </td>
 
                       {/* Transf. deb. */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getOutflowColorClass(account.transfer_out_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.transfer_out_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.transfer_out_cents}
+                          size="sm"
+                          tone={
+                            account.transfer_out_cents > 0
+                              ? 'expense'
+                              : 'muted'
+                          }
+                        />
                       </td>
 
                       {/* Saldo */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right font-semibold tabular-nums',
-                          account.current_balance_cents === 0
-                            ? 'text-slate-900 dark:text-slate-100'
-                            : getSignedColorClass(account.current_balance_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.current_balance_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.current_balance_cents}
+                          size="sm"
+                          tone={
+                            account.current_balance_cents === 0
+                              ? 'default'
+                              : 'auto'
+                          }
+                        />
                       </td>
 
                       {/* Previsto */}
-                      <td
-                        className={cn(
-                          'px-4 py-3.5 text-right tabular-nums',
-                          getSignedColorClass(account.projected_balance_cents),
-                        )}
-                      >
-                        {formatCentsToBRL(account.projected_balance_cents)}
+                      <td className="px-4 py-3.5 text-right">
+                        <MoneyValue
+                          cents={account.projected_balance_cents}
+                          size="sm"
+                          tone={
+                            account.projected_balance_cents === 0
+                              ? 'muted'
+                              : 'auto'
+                          }
+                        />
                       </td>
 
                       {/* Ações */}
@@ -447,13 +557,13 @@ export function AccountsPage() {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Barra flutuante fixa no rodapé (desktop4.png) */}
+      {/* Barra flutuante fixa no rodapé */}
       <div className="sticky bottom-0 z-20 mt-auto flex justify-end pt-2 pointer-events-none">
-        <div className="pointer-events-auto relative flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-slate-200/90 bg-white/95 px-5 py-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/95">
+        <div className="pointer-events-auto relative flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 px-5 py-3 shadow-lg backdrop-blur-md">
           {detailsOpen && (
-            <div className="absolute right-0 bottom-full mb-2 w-72 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="absolute right-0 bottom-full mb-2 w-72 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3.5 text-xs shadow-xl">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   Detalhamento de saldos
@@ -466,87 +576,90 @@ export function AccountsPage() {
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="space-y-1.5">
+              <SubCard className="space-y-1.5 p-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Saldo geral (incluídas)
                   </span>
-                  <span className={cn('font-semibold tabular-nums', getSignedColorClass(totals.current_balance_cents))}>
-                    {formatCentsToBRL(totals.current_balance_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={totals.current_balance_cents}
+                    size="xs"
+                    tone="auto"
+                  />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Todas as contas listadas
                   </span>
-                  <span className={cn('font-semibold tabular-nums', getSignedColorClass(totals.all_accounts_balance_cents))}>
-                    {formatCentsToBRL(totals.all_accounts_balance_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={totals.all_accounts_balance_cents}
+                    size="xs"
+                    tone="auto"
+                  />
                 </div>
-                <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 dark:border-slate-800">
-                  <span className="text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-1.5">
+                  <span className="text-[var(--text-secondary)]">
                     Diferença (fora do saldo)
                   </span>
-                  <span className="font-medium tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatCentsToBRL(
-                      totals.all_accounts_balance_cents - totals.current_balance_cents,
-                    )}
-                  </span>
+                  <MoneyValue
+                    cents={offBalanceCents}
+                    size="xs"
+                    tone="muted"
+                  />
                 </div>
-              </div>
+              </SubCard>
             </div>
           )}
 
           <div className="flex items-center gap-1.5 text-xs">
             <PlusCircle className="h-4 w-4 text-emerald-500" />
-            <span className="text-slate-500 dark:text-slate-400">Efetivadas:</span>
-            <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-              {formatCentsToBRL(totals.income_effective_cents)}
-            </span>
+            <span className="text-[var(--text-secondary)]">Efetivadas:</span>
+            <MoneyValue
+              cents={totals.income_effective_cents}
+              size="xs"
+              tone="default"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
             <MinusCircle className="h-4 w-4 text-red-500" />
-            <span className="text-slate-500 dark:text-slate-400">Efetivadas:</span>
-            <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-              {formatCentsToBRL(totals.expense_effective_cents)}
-            </span>
+            <span className="text-[var(--text-secondary)]">Efetivadas:</span>
+            <MoneyValue
+              cents={totals.expense_effective_cents}
+              size="xs"
+              tone="default"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+            <span className={cn('flex h-4 w-4 items-center justify-center rounded-full', theme.badge)}>
               <DollarSign className="h-3 w-3" />
             </span>
-            <span className="text-slate-500 dark:text-slate-400">Saldo:</span>
-            <span
-              className={cn(
-                'font-semibold tabular-nums',
-                getSignedColorClass(totals.current_balance_cents),
-              )}
-            >
-              {formatCentsToBRL(totals.current_balance_cents)}
-            </span>
+            <span className="text-[var(--text-secondary)]">Saldo:</span>
+            <MoneyValue
+              cents={totals.current_balance_cents}
+              size="xs"
+              tone="auto"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
             <Clock className="h-4 w-4 text-blue-500" />
-            <span className="text-slate-500 dark:text-slate-400">Previsto:</span>
-            <span
-              className={cn(
-                'font-semibold tabular-nums',
-                totals.projected_balance_cents === 0
-                  ? 'text-slate-700 dark:text-slate-200'
-                  : getSignedColorClass(totals.projected_balance_cents),
-              )}
-            >
-              {formatCentsToBRL(totals.projected_balance_cents)}
-            </span>
+            <span className="text-[var(--text-secondary)]">Previsto:</span>
+            <MoneyValue
+              cents={totals.projected_balance_cents}
+              size="xs"
+              tone={totals.projected_balance_cents === 0 ? 'default' : 'auto'}
+            />
           </div>
 
           <button
             type="button"
             onClick={() => setDetailsOpen((prev) => !prev)}
-            className="ml-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 cursor-pointer"
+            className={cn(
+              'ml-1 text-xs font-medium hover:underline cursor-pointer',
+              theme.text,
+            )}
           >
             Detalhes
           </button>

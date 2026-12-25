@@ -10,10 +10,15 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
+import {
+  formatMoneyMasked,
+  type MoneyTone,
+  MoneyValue,
+} from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { formatCentsToBRL } from '@/lib/currency';
 import { cn } from '@/lib/utils';
+import { useAppState } from '@/stores/appStore';
 import type { DashboardKpisOut, KpiMetricOut } from '@/types/reports';
 
 interface OverviewKpisRowProps {
@@ -27,7 +32,7 @@ interface KpiCardConfig {
   Icon: LucideIcon;
   to: string;
   iconBgClass: string;
-  valueTextClass: string;
+  moneyTone: MoneyTone;
   pillClass: string;
 }
 
@@ -39,6 +44,8 @@ function formatComparisonPercent(percent: number): string {
 
 export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
   const navigate = useNavigate();
+  const { privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const items: KpiCardConfig[] = [
     {
@@ -48,10 +55,7 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
       Icon: Landmark,
       to: '/accounts',
       iconBgClass: 'bg-blue-600 dark:bg-blue-500',
-      valueTextClass:
-        kpis.accounts_balance.amount_cents < 0
-          ? 'text-red-600 dark:text-red-400'
-          : 'text-blue-600 dark:text-blue-400',
+      moneyTone: 'balance',
       pillClass:
         'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
     },
@@ -62,7 +66,7 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
       Icon: Plus,
       to: '/transactions?type=income',
       iconBgClass: 'bg-emerald-600 dark:bg-emerald-500',
-      valueTextClass: 'text-emerald-600 dark:text-emerald-400',
+      moneyTone: 'income',
       pillClass:
         'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
     },
@@ -73,7 +77,7 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
       Icon: Minus,
       to: '/transactions?type=expense',
       iconBgClass: 'bg-red-600 dark:bg-red-500',
-      valueTextClass: 'text-red-600 dark:text-red-400',
+      moneyTone: 'expense',
       pillClass: 'bg-red-50 text-red-700 dark:bg-red-950/70 dark:text-red-300',
     },
     {
@@ -83,7 +87,7 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
       Icon: CreditCard,
       to: '/cards',
       iconBgClass: 'bg-blue-600 dark:bg-blue-500',
-      valueTextClass: 'text-blue-600 dark:text-blue-400',
+      moneyTone: 'balance',
       pillClass:
         'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
     },
@@ -124,7 +128,7 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
               }}
               role="button"
               tabIndex={0}
-              className="group flex flex-col justify-between gap-3 p-4 transition-all hover:border-slate-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:border-slate-700 cursor-pointer"
+              className="group flex flex-col justify-between gap-3 p-4 transition-colors hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:border-slate-700 cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <span
@@ -136,16 +140,18 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
                   <Icon className="h-5 w-5" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p
-                    className={cn(
-                      'truncate text-base font-bold leading-tight tabular-nums',
-                      item.valueTextClass,
-                    )}
-                    title={formatCentsToBRL(metric.amount_cents)}
+                  <div
+                    className="truncate leading-tight"
+                    title={formatMoneyMasked(metric.amount_cents, privacyMode)}
                   >
-                    {formatCentsToBRL(metric.amount_cents)}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                    <MoneyValue
+                      cents={metric.amount_cents}
+                      size="md"
+                      tone={item.moneyTone}
+                      className="max-w-full truncate leading-tight"
+                    />
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
                     {item.label}
                   </p>
                 </div>
@@ -159,14 +165,18 @@ export function OverviewKpisRow({ kpis }: OverviewKpisRowProps) {
                       item.pillClass,
                     )}
                   >
-                    {pct > 0 ? (
+                    {hidePercent ? (
+                      <Minus className="h-3 w-3 shrink-0" />
+                    ) : pct > 0 ? (
                       <ArrowUpRight className="h-3 w-3 shrink-0" />
                     ) : pct < 0 ? (
                       <ArrowDownRight className="h-3 w-3 shrink-0" />
                     ) : (
                       <Minus className="h-3 w-3 shrink-0" />
                     )}
-                    <span>{formatComparisonPercent(pct)} vs. mês anterior</span>
+                    <span>
+                      {hidePercent ? '••%' : formatComparisonPercent(pct)} vs. mês anterior
+                    </span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">

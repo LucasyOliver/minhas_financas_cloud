@@ -8,12 +8,14 @@ import { CashFlowCard } from '@/components/dashboard/CashFlowCard';
 import { CategoryRankingCard } from '@/components/dashboard/CategoryRankingCard';
 import { OverviewKpisRow } from '@/components/dashboard/OverviewKpisRow';
 import { RecurrenceDonutCard } from '@/components/dashboard/RecurrenceDonutCard';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label, Switch } from '@/components/ui/form-controls';
 import { useDashboard } from '@/hooks/useReports';
 import { MONTH_NAMES_PT } from '@/lib/currency';
+import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
 import type { DateReference } from '@/types/budgets';
@@ -216,25 +218,29 @@ export function DashboardPage() {
   );
 
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
+  const dashboardTheme = getDomainTheme('dashboard');
 
   return (
     <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5">
       {/* Barra superior discreta com controles de referência e previsto */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-base font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-            Dashboard
-          </h1>
-          <span className="text-xs text-slate-400 dark:text-slate-500">·</span>
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {monthLabel}
-          </span>
-          {isFetching && !isLoading && (
-            <RefreshCw
-              className="h-3.5 w-3.5 animate-spin text-slate-400 dark:text-slate-500"
-              aria-label="Atualizando dados"
-            />
-          )}
+        <div className="flex items-center gap-2.5">
+          <PageHeaderAccent domain="dashboard" />
+          <div className="flex items-center gap-2">
+            <h1 className="text-base font-semibold tracking-tight text-slate-800 dark:text-slate-100">
+              Dashboard
+            </h1>
+            <span className="text-xs text-slate-400 dark:text-slate-500">·</span>
+            <span className="text-xs font-medium text-[var(--text-secondary)]">
+              {monthLabel}
+            </span>
+            {isFetching && !isLoading && (
+              <RefreshCw
+                className="h-3.5 w-3.5 animate-spin text-slate-400 dark:text-slate-500"
+                aria-label="Atualizando dados"
+              />
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -242,7 +248,7 @@ export function DashboardPage() {
           <div
             role="group"
             aria-label="Data de referência"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-1"
           >
             <span className="hidden items-center gap-1 pl-2 pr-1 text-[11px] font-medium text-slate-400 sm:inline-flex dark:text-slate-500">
               <Calendar className="h-3.5 w-3.5" />
@@ -256,10 +262,10 @@ export function DashboardPage() {
                   type="button"
                   onClick={() => setDateReference(opt.value)}
                   className={cn(
-                    'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                     active
-                      ? 'bg-blue-600 text-white shadow-2xs dark:bg-blue-500'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                      ? dashboardTheme.pillActive
+                      : 'border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
                   )}
                 >
                   {opt.label}
@@ -269,7 +275,7 @@ export function DashboardPage() {
           </div>
 
           {/* Toggle Considerar previsto */}
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-1.5">
             <Switch
               id="dashboard-include-pending"
               checked={includePending}

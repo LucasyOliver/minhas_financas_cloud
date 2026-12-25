@@ -14,14 +14,18 @@ import {
   X,
 } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { MoneyValue } from '@/components/shared/MoneyValue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SubCard } from '@/components/ui/card';
 import {
   useCloseInvoice,
   useInvoiceDetail,
   useReopenInvoice,
 } from '@/hooks/useCards';
-import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { MONTH_NAMES_PT } from '@/lib/currency';
+import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { CardInstitutionAvatar } from '@/pages/Cards/CardFormDialog';
 import type {
@@ -125,6 +129,7 @@ export function InvoiceDetailDrawer({
   const transactions = data?.transactions ?? [];
   const payments = data?.payments ?? [];
   const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
+  const cardsTheme = getDomainTheme('cards');
 
   const canClose =
     summary.id !== null &&
@@ -241,104 +246,104 @@ export function InvoiceDetailDrawer({
 
           {/* Resumo numérico */}
           <section>
-            <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Resumo da fatura
             </h3>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <SubCard className="p-3">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Compras brutas
                 </span>
-                <span className="mt-1 block text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                  {formatCentsToBRL(summary.gross_cents)}
-                </span>
-              </div>
+                <MoneyValue
+                  cents={summary.gross_cents}
+                  size="sm"
+                  tone="default"
+                  className="mt-1"
+                />
+              </SubCard>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <SubCard className="p-3">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Estornos / Créditos
                 </span>
-                <span
-                  className={cn(
-                    'mt-1 block text-sm font-semibold tabular-nums',
-                    summary.refunds_cents > 0
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400',
-                  )}
-                >
-                  {summary.refunds_cents > 0 ? '-' : ''}
-                  {formatCentsToBRL(summary.refunds_cents)}
-                </span>
-              </div>
+                <MoneyValue
+                  cents={
+                    summary.refunds_cents > 0 ? -summary.refunds_cents : 0
+                  }
+                  size="sm"
+                  tone={summary.refunds_cents > 0 ? 'income' : 'muted'}
+                  className="mt-1"
+                />
+              </SubCard>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <SubCard className="p-3">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Crédito anterior
                 </span>
-                <span
-                  className={cn(
-                    'mt-1 block text-sm font-semibold tabular-nums',
+                <MoneyValue
+                  cents={
                     summary.carryover_credit_cents > 0
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400',
-                  )}
-                >
-                  {summary.carryover_credit_cents > 0 ? '-' : ''}
-                  {formatCentsToBRL(summary.carryover_credit_cents)}
-                </span>
-              </div>
+                      ? -summary.carryover_credit_cents
+                      : 0
+                  }
+                  size="sm"
+                  tone={
+                    summary.carryover_credit_cents > 0 ? 'income' : 'muted'
+                  }
+                  className="mt-1"
+                />
+              </SubCard>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <SubCard className="p-3">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Total líquido
                 </span>
-                <span className="mt-1 block text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                  {formatCentsToBRL(summary.net_due_cents)}
-                </span>
-              </div>
+                <MoneyValue
+                  cents={summary.net_due_cents}
+                  size="sm"
+                  tone="default"
+                  className="mt-1"
+                />
+              </SubCard>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <SubCard className="p-3">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Pago até agora
                 </span>
-                <span
-                  className={cn(
-                    'mt-1 block text-sm font-semibold tabular-nums',
-                    summary.paid_cents > 0
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400',
-                  )}
-                >
-                  {formatCentsToBRL(summary.paid_cents)}
-                </span>
-              </div>
+                <MoneyValue
+                  cents={summary.paid_cents}
+                  size="sm"
+                  tone={summary.paid_cents > 0 ? 'income' : 'muted'}
+                  className="mt-1"
+                />
+              </SubCard>
 
-              <div
+              <SubCard
                 className={cn(
-                  'rounded-xl border p-3',
+                  'p-3',
                   summary.remaining_cents > 0 && summary.status === 'closed'
                     ? 'border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/30'
                     : summary.status === 'paid'
                       ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30'
-                      : 'border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/40',
+                      : '',
                 )}
               >
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="block text-[11px] text-[var(--text-secondary)]">
                   Restante
                 </span>
-                <span
-                  className={cn(
-                    'mt-1 block text-sm font-bold tabular-nums',
+                <MoneyValue
+                  cents={summary.remaining_cents}
+                  size="sm"
+                  tone={
                     summary.remaining_cents > 0 && summary.status === 'closed'
-                      ? 'text-red-600 dark:text-red-400'
+                      ? 'expense'
                       : summary.status === 'paid'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-900 dark:text-slate-100',
-                  )}
-                >
-                  {formatCentsToBRL(summary.remaining_cents)}
-                </span>
-              </div>
+                        ? 'income'
+                        : 'default'
+                  }
+                  className="mt-1"
+                />
+              </SubCard>
             </div>
           </section>
 
@@ -404,15 +409,24 @@ export function InvoiceDetailDrawer({
                 </div>
 
                 {transactions.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center dark:border-slate-800">
-                    <CreditCard className="h-6 w-6 text-slate-300 dark:text-slate-600" />
-                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Nenhum lançamento nesta fatura
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Compras realizadas neste cartão aparecerão listadas aqui.
-                    </p>
-                  </div>
+                  <EmptyState
+                    compact
+                    domain="cards"
+                    icon={<CreditCard className="h-5 w-5" />}
+                    title="Nenhum lançamento nesta fatura"
+                    description="Compras realizadas neste cartão aparecerão listadas aqui."
+                    actionLabel={
+                      onNewCardExpense && !card.is_archived
+                        ? '+ Nova compra'
+                        : undefined
+                    }
+                    onAction={
+                      onNewCardExpense && !card.is_archived
+                        ? () => onNewCardExpense(card)
+                        : undefined
+                    }
+                    className="rounded-xl border border-dashed border-[var(--border-hairline)]"
+                  />
                 ) : (
                   <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
                     {transactions.map((tx) => {
@@ -469,17 +483,16 @@ export function InvoiceDetailDrawer({
                             </div>
                           </div>
 
-                          <span
-                            className={cn(
-                              'shrink-0 font-semibold tabular-nums',
+                          <MoneyValue
+                            cents={
                               isCredit
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-slate-900 dark:text-slate-100',
-                            )}
-                          >
-                            {isCredit ? '-' : ''}
-                            {formatCentsToBRL(tx.amount_cents)}
-                          </span>
+                                ? -Math.abs(tx.amount_cents)
+                                : Math.abs(tx.amount_cents)
+                            }
+                            size="sm"
+                            tone={isCredit ? 'income' : 'default'}
+                            className="shrink-0"
+                          />
                         </div>
                       );
                     })}
@@ -526,9 +539,12 @@ export function InvoiceDetailDrawer({
                             )}
                           </div>
                         </div>
-                        <span className="shrink-0 font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                          {formatCentsToBRL(payment.amount_cents)}
-                        </span>
+                        <MoneyValue
+                          cents={payment.amount_cents}
+                          size="sm"
+                          tone="income"
+                          className="shrink-0"
+                        />
                       </div>
                     ))}
                   </div>
@@ -606,6 +622,7 @@ export function InvoiceDetailDrawer({
                     type="button"
                     size="sm"
                     onClick={() => onRequestPayment(summary)}
+                    className={cardsTheme.cta}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Registrar pagamento

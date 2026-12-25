@@ -1,9 +1,12 @@
 import * as React from 'react';
 import { LayoutDashboard } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { formatCentsToBRL } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
+import { useAppState } from '@/stores/appStore';
 
 import { formatCompactBRL, formatPercentBR } from './formatPercent';
 
@@ -239,6 +242,8 @@ export function CategoryExpenseTreemap({
   selectedCategoryId,
   onSelectCategory,
 }: CategoryExpenseTreemapProps) {
+  const { privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = React.useState<number>(0);
   const [hoveredId, setHoveredId] = React.useState<number | null>(null);
@@ -298,15 +303,14 @@ export function CategoryExpenseTreemap({
 
   if (sortedItems.length === 0) {
     return (
-      <div className="flex h-64 w-full flex-col items-center justify-center gap-2 text-center text-slate-400 dark:text-slate-500">
-        <LayoutDashboard className="h-9 w-9 opacity-35" />
-        <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-          Sem categorias para exibir neste período
-        </p>
-        <p className="text-xs text-slate-400 dark:text-slate-500">
-          O mapa de calor de despesas será exibido quando houver lançamentos.
-        </p>
-      </div>
+      <EmptyState
+        compact
+        domain="expenses"
+        icon={<LayoutDashboard className="h-5 w-5" />}
+        title="Sem categorias para exibir"
+        description="O mapa de calor de despesas será exibido quando houver lançamentos neste período."
+        className="w-full"
+      />
     );
   }
 
@@ -329,10 +333,8 @@ export function CategoryExpenseTreemap({
     <div className="flex w-full flex-col gap-3">
       {/* Barra superior compacta estilo painel de mercado */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-          <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-            {formatCentsToBRL(totalCents)}
-          </span>
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+          <MoneyValue cents={totalCents} size="xs" tone="default" />
           <span className="text-slate-300 dark:text-slate-700">•</span>
           <span className="tabular-nums">
             {sortedItems.length}{' '}
@@ -345,10 +347,10 @@ export function CategoryExpenseTreemap({
       </div>
 
       {/* Canvas do Treemap estilo índice de ações */}
-      <div className="rounded-xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-1">
         <div
           ref={containerRef}
-          className="relative w-full select-none overflow-hidden rounded-[9px] bg-white dark:bg-slate-900"
+          className="relative w-full select-none overflow-hidden rounded-[9px] bg-[var(--surface-card)]"
           style={{ height: `${TREEMAP_HEIGHT}px` }}
           onMouseLeave={() => {
             setHoveredId(null);
@@ -370,12 +372,18 @@ export function CategoryExpenseTreemap({
             const isSmall = !isLarge && !isMedium && innerW >= 48 && innerH >= 32;
             const radiusClass =
               innerW < 24 || innerH < 24 ? 'rounded-[4px]' : 'rounded-[8px]';
+            const percentLabel = hidePercent
+              ? '••%'
+              : formatPercentBR(tile.percent);
+            const smallPercentLabel = hidePercent
+              ? '••%'
+              : formatPercentBR(tile.percent, innerW >= 62 ? 2 : 1);
 
             return (
               <button
                 key={tile.category_id}
                 type="button"
-                aria-label={`${tile.name}: ${formatCentsToBRL(tile.total_cents)} (${formatPercentBR(tile.percent)})`}
+                aria-label={`${tile.name}: ${formatMoneyMasked(tile.total_cents, privacyMode)} (${percentLabel})`}
                 onClick={() => onSelectCategory(tile.category_id)}
                 onMouseEnter={(event) => {
                   setHoveredId(tile.category_id);
@@ -443,15 +451,17 @@ export function CategoryExpenseTreemap({
                         )}
                         style={{ textShadow: theme.textShadow }}
                       >
-                        {formatPercentBR(tile.percent)}
+                        {percentLabel}
                       </p>
                       <p
                         className="mt-1 truncate text-[11px] font-medium tabular-nums"
                         style={{ color: theme.mutedTextColor }}
                       >
-                        {innerW >= 165
-                          ? formatCentsToBRL(tile.total_cents)
-                          : formatCompactBRL(tile.total_cents)}
+                        {privacyMode
+                          ? formatMoneyMasked(tile.total_cents, true)
+                          : innerW >= 165
+                            ? formatCentsToBRL(tile.total_cents)
+                            : formatCompactBRL(tile.total_cents)}
                       </p>
                     </div>
                   </div>
@@ -469,7 +479,7 @@ export function CategoryExpenseTreemap({
                       className="truncate text-xs font-bold leading-none tabular-nums"
                       style={{ textShadow: theme.textShadow }}
                     >
-                      {formatPercentBR(tile.percent)}
+                      {percentLabel}
                     </span>
                   </div>
                 )}
@@ -480,7 +490,7 @@ export function CategoryExpenseTreemap({
                       className="truncate text-[10px] font-bold leading-none tabular-nums"
                       style={{ textShadow: theme.textShadow }}
                     >
-                      {formatPercentBR(tile.percent, innerW >= 62 ? 2 : 1)}
+                      {smallPercentLabel}
                     </span>
                   </div>
                 )}
@@ -512,7 +522,7 @@ export function CategoryExpenseTreemap({
 
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                  {formatCentsToBRL(hoveredItem.total_cents)}
+                  {formatMoneyMasked(hoveredItem.total_cents, privacyMode)}
                 </span>
                 <span
                   className="rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
@@ -521,7 +531,7 @@ export function CategoryExpenseTreemap({
                     color: hoveredItem.fillColor,
                   }}
                 >
-                  {formatPercentBR(hoveredItem.percent)}
+                  {hidePercent ? '••%' : formatPercentBR(hoveredItem.percent)}
                 </span>
               </div>
 
@@ -534,7 +544,7 @@ export function CategoryExpenseTreemap({
       </div>
 
       {/* Lista clicável compacta sincronizada com o Treemap */}
-      <div className="max-h-[124px] overflow-y-auto rounded-xl border border-slate-200/70 bg-slate-50/80 p-1.5 dark:border-slate-800 dark:bg-slate-800/35">
+      <div className="max-h-[124px] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1.5">
         <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
           {sortedItems.map((cat) => {
             const isSelected = selectedCategoryId === cat.category_id;
@@ -555,10 +565,10 @@ export function CategoryExpenseTreemap({
                 className={cn(
                   'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer',
                   isSelected
-                    ? 'bg-white shadow-xs ring-1 ring-blue-500/40 dark:bg-slate-800 dark:ring-blue-400/40'
+                    ? 'bg-[var(--surface-card)] shadow-xs ring-1 ring-blue-500/40 dark:ring-blue-400/40'
                     : isHovered
-                      ? 'bg-white/90 dark:bg-slate-800/80'
-                      : 'hover:bg-white/75 dark:hover:bg-slate-800/60',
+                      ? 'bg-[var(--surface-card)]/90'
+                      : 'hover:bg-[var(--surface-card)]/75',
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -572,9 +582,12 @@ export function CategoryExpenseTreemap({
                     <p className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
                       {cat.name}
                     </p>
-                    <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                      {formatCentsToBRL(cat.total_cents)}
-                    </p>
+                    <MoneyValue
+                      cents={cat.total_cents}
+                      size="xs"
+                      tone="muted"
+                      className="text-[11px]"
+                    />
                   </div>
                 </div>
                 <span
@@ -584,7 +597,7 @@ export function CategoryExpenseTreemap({
                     color: cat.fillColor,
                   }}
                 >
-                  {formatPercentBR(cat.percent)}
+                  {hidePercent ? '••%' : formatPercentBR(cat.percent)}
                 </span>
               </button>
             );

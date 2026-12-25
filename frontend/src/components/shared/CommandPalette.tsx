@@ -9,6 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Eye,
+  EyeOff,
   FileBarChart2,
   Keyboard,
   Landmark,
@@ -71,6 +73,8 @@ export function CommandPalette({
   const {
     theme,
     toggleTheme,
+    privacyMode,
+    togglePrivacyMode,
     goToPrevMonth,
     goToNextMonth,
     goToCurrentMonth,
@@ -368,6 +372,34 @@ export function CommandPalette({
         },
       },
       {
+        id: 'privacy-mode-toggle',
+        group: 'period_theme',
+        label: 'Alternar Modo Privado',
+        subtitle: privacyMode
+          ? 'Desativar — mostrar valores monetários'
+          : 'Ativar — ocultar valores monetários',
+        keywords: [
+          'privado',
+          'privacidade',
+          'ocultar',
+          'esconder',
+          'mascarar',
+          'valores',
+          'olho',
+          'privacy',
+          'sigilo',
+        ],
+        shortcut: ['Shift', 'P'],
+        icon: privacyMode ? Eye : EyeOff,
+        iconClassName: privacyMode
+          ? 'text-amber-600 dark:text-amber-400'
+          : undefined,
+        run: () => {
+          togglePrivacyMode();
+          close();
+        },
+      },
+      {
         id: 'open-shortcuts',
         group: 'period_theme',
         label: 'Ver todos os atalhos',
@@ -390,7 +422,9 @@ export function CommandPalette({
     onOpenShortcuts,
     openCardExpenseDrawer,
     openTransactionDrawer,
+    privacyMode,
     theme,
+    togglePrivacyMode,
     toggleTheme,
   ]);
 

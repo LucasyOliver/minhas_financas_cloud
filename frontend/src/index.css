@@ -4,10 +4,20 @@
 
 :root {
   color-scheme: light;
+  --surface-canvas: #ECEFF3;
+  --surface-card: #FFFFFF;
+  --surface-subcard: #EAEFF4;
+  --border-hairline: rgba(15, 23, 42, 0.08);
+  --text-secondary: #64748B;
 }
 
 .dark {
   color-scheme: dark;
+  --surface-canvas: #0B1120;
+  --surface-card: #111827;
+  --surface-subcard: #1E293B;
+  --border-hairline: rgba(248, 250, 252, 0.08);
+  --text-secondary: #94A3B8;
 }
 
 @layer base {
@@ -16,7 +26,7 @@
   }
 
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
 
   select {
@@ -41,5 +51,27 @@
   .dark select optgroup {
     background-color: #0f172a;
     color: #f1f5f9;
+  }
+}
+
+@keyframes mf-money-reveal {
+  from {
+    opacity: 0.25;
+    filter: blur(4px);
+  }
+
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.mf-money-reveal {
+  animation: mf-money-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-money-reveal {
+    animation: none;
   }
 }

@@ -1,8 +1,10 @@
 import * as React from 'react';
 import { LayoutGrid } from 'lucide-react';
 
-import { formatCentsToBRL } from '@/lib/currency';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { cn } from '@/lib/utils';
+import { useAppState } from '@/stores/appStore';
 import type { RecurrenceBreakdownOut } from '@/types/reports';
 import type { RecurrenceType } from '@/types/transactions';
 
@@ -138,6 +140,8 @@ export function RecurrenceWaffleChart({
   breakdown,
   onSelectRecurrence,
 }: RecurrenceWaffleChartProps) {
+  const { privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
   const [hoveredKey, setHoveredKey] = React.useState<RecurrenceType | null>(null);
   const [hoveredCell, setHoveredCell] = React.useState<WaffleCell | null>(null);
 
@@ -200,24 +204,13 @@ export function RecurrenceWaffleChart({
 
   if (!hasData) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-3 text-center text-slate-400 dark:text-slate-500">
-        <div className="grid grid-cols-5 gap-1 opacity-30" aria-hidden="true">
-          {Array.from({ length: 15 }).map((_, idx) => (
-            <span
-              key={idx}
-              className="h-3 w-3 rounded-[3px] bg-slate-300 dark:bg-slate-700"
-            />
-          ))}
-        </div>
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-            Sem despesas registradas neste período
-          </p>
-          <p className="text-xs text-slate-400 dark:text-slate-500">
-            O mapa 10×10 por recorrência aparecerá assim que houver lançamentos.
-          </p>
-        </div>
-      </div>
+      <EmptyState
+        compact
+        domain="expenses"
+        icon={<LayoutGrid className="h-5 w-5" />}
+        title="Sem despesas registradas"
+        description="O mapa 10×10 por recorrência aparecerá assim que houver lançamentos neste período."
+      />
     );
   }
 
@@ -227,7 +220,7 @@ export function RecurrenceWaffleChart({
         {/* Esquerda: Grade 10x10 Waffle Plot */}
         <div className="flex flex-col items-center sm:col-span-5">
           <div
-            className="relative w-full max-w-[236px] rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/50"
+            className="relative w-full max-w-[236px] rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-3"
             onMouseLeave={() => {
               setHoveredKey(null);
               setHoveredCell(null);
@@ -236,7 +229,10 @@ export function RecurrenceWaffleChart({
             <div
               role="img"
               aria-label={`Waffle plot de despesas por recorrência: ${groups
-                .map((g) => `${g.name} ${formatPercentBR(g.percent)}`)
+                .map(
+                  (g) =>
+                    `${g.name} ${hidePercent ? '••%' : formatPercentBR(g.percent)}`,
+                )
                 .join(', ')}`}
               className="grid aspect-square w-full grid-cols-10 gap-1.5"
             >
@@ -249,7 +245,7 @@ export function RecurrenceWaffleChart({
                   <button
                     key={cell.index}
                     type="button"
-                    aria-label={`${cell.group.name}: ${formatCentsToBRL(cell.group.cents)} (${formatPercentBR(cell.group.percent)}, ${cell.group.cells} de 100 blocos)`}
+                    aria-label={`${cell.group.name}: ${formatMoneyMasked(cell.group.cents, privacyMode)} (${hidePercent ? '••%' : formatPercentBR(cell.group.percent)}, ${cell.group.cells} de 100 blocos)`}
                     onMouseEnter={() => {
                       setHoveredKey(cell.group.key);
                       setHoveredCell(cell);
@@ -295,11 +291,13 @@ export function RecurrenceWaffleChart({
                     <span>{hoveredCell.group.name}</span>
                   </div>
                   <span className="font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                    {formatPercentBR(hoveredCell.group.percent)}
+                    {hidePercent
+                      ? '••%'
+                      : formatPercentBR(hoveredCell.group.percent)}
                   </span>
                 </div>
                 <p className="mt-1 font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                  {formatCentsToBRL(hoveredCell.group.cents)}
+                  {formatMoneyMasked(hoveredCell.group.cents, privacyMode)}
                 </p>
                 <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                   {hoveredCell.group.cells} de 100 blocos (1 bloco = 1%)
@@ -317,7 +315,7 @@ export function RecurrenceWaffleChart({
         {/* Direita: Painel resumo contextual + Legenda interativa */}
         <div className="flex min-w-0 flex-col gap-3 sm:col-span-7">
           {/* Painel de destaque dinâmico (Total do período ou grupo em hover) */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/90 px-3.5 py-3 transition-colors dark:border-slate-800 dark:bg-slate-800/40">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-3.5 py-3 transition-colors">
             {activeGroup ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -330,9 +328,12 @@ export function RecurrenceWaffleChart({
                       {activeGroup.name}
                     </span>
                   </div>
-                  <p className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                    {formatCentsToBRL(activeGroup.cents)}
-                  </p>
+                  <MoneyValue
+                    cents={activeGroup.cents}
+                    size="lg"
+                    tone="default"
+                    className="mt-1 text-lg"
+                  />
                 </div>
                 <div className="text-right">
                   <span
@@ -342,9 +343,9 @@ export function RecurrenceWaffleChart({
                       activeGroup.badgeTextClass,
                     )}
                   >
-                    {formatPercentBR(activeGroup.percent)}
+                    {hidePercent ? '••%' : formatPercentBR(activeGroup.percent)}
                   </span>
-                  <p className="mt-1 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
                     {activeGroup.cells} de 100 blocos
                   </p>
                 </div>
@@ -352,16 +353,19 @@ export function RecurrenceWaffleChart({
             ) : (
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-medium uppercase tracking-wide text-[var(--text-secondary)]">
                     Total de despesas
                   </span>
-                  <p className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                    {formatCentsToBRL(breakdown.total_cents)}
-                  </p>
+                  <MoneyValue
+                    cents={breakdown.total_cents}
+                    size="lg"
+                    tone="default"
+                    className="mt-1 text-lg"
+                  />
                 </div>
                 <div className="text-right">
                   <span className="inline-flex items-center rounded-full bg-slate-200/80 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700 dark:bg-slate-700/80 dark:text-slate-200">
-                    100%
+                    {hidePercent ? '••%' : '100%'}
                   </span>
                   <p className="mt-1 text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
                     100 blocos alocados
@@ -372,7 +376,7 @@ export function RecurrenceWaffleChart({
           </div>
 
           {/* Legenda interativa */}
-          <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-200/70 bg-slate-50/70 px-1.5 py-1 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/30">
+          <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-1.5 py-1">
             {groups.map((group) => {
               const isHighlighted = hoveredKey === group.key;
               const isDimmed = hoveredKey !== null && !isHighlighted;
@@ -395,8 +399,8 @@ export function RecurrenceWaffleChart({
                   className={cn(
                     'flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition-all cursor-pointer',
                     isHighlighted
-                      ? 'bg-white shadow-xs dark:bg-slate-800'
-                      : 'hover:bg-white/80 dark:hover:bg-slate-800/60',
+                      ? 'bg-[var(--surface-card)] shadow-xs'
+                      : 'hover:bg-[var(--surface-card)]/80',
                     isDimmed && 'opacity-55',
                   )}
                 >
@@ -409,16 +413,18 @@ export function RecurrenceWaffleChart({
                       <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
                         {group.name}
                       </p>
-                      <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] tabular-nums text-[var(--text-secondary)]">
                         {group.cells} de 100 blocos
                       </p>
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                      {formatCentsToBRL(group.cents)}
-                    </span>
+                    <MoneyValue
+                      cents={group.cents}
+                      size="sm"
+                      tone="default"
+                    />
                     <span
                       className={cn(
                         'inline-flex min-w-[54px] justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
@@ -426,7 +432,7 @@ export function RecurrenceWaffleChart({
                         group.badgeTextClass,
                       )}
                     >
-                      {formatPercentBR(group.percent)}
+                      {hidePercent ? '••%' : formatPercentBR(group.percent)}
                     </span>
                   </div>
                 </button>

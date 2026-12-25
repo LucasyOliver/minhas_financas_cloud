@@ -13,8 +13,11 @@ import {
   X,
 } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Label, Switch } from '@/components/ui/form-controls';
 import {
@@ -22,6 +25,7 @@ import {
   useCategories,
   useDeleteCategory,
 } from '@/hooks/useCategories';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import {
   CategoryFormDialog,
@@ -162,20 +166,29 @@ export function CategoriesPage() {
     0,
   );
 
+  const activeDomain: DomainKey =
+    activeTab === 'expense' ? 'expenses' : 'income';
+  const theme = getDomainTheme(activeDomain);
+  const expensesTheme = getDomainTheme('expenses');
+  const incomeTheme = getDomainTheme('income');
+
   return (
     <div className="flex flex-col gap-4 pb-8">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Categorias
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Hierarquia de até 2 níveis para classificar suas{' '}
-            {activeTab === 'expense' ? 'despesas' : 'receitas'} · {filteredCategories.length}{' '}
-            {filteredCategories.length === 1 ? 'categoria' : 'categorias'} e {totalSubcategories}{' '}
-            {totalSubcategories === 1 ? 'subcategoria' : 'subcategorias'}
-          </p>
+        <div className="flex items-stretch gap-3">
+          <PageHeaderAccent domain={activeDomain} />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Categorias
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Hierarquia de até 2 níveis para classificar suas{' '}
+              {activeTab === 'expense' ? 'despesas' : 'receitas'} · {filteredCategories.length}{' '}
+              {filteredCategories.length === 1 ? 'categoria' : 'categorias'} e {totalSubcategories}{' '}
+              {totalSubcategories === 1 ? 'subcategoria' : 'subcategorias'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -193,7 +206,7 @@ export function CategoriesPage() {
             </Badge>
           )}
 
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-1.5">
             <Switch
               id="toggle-archived-categories"
               checked={showArchived}
@@ -207,7 +220,7 @@ export function CategoriesPage() {
             </Label>
           </div>
 
-          <Button onClick={handleOpenCreateRoot}>
+          <Button onClick={handleOpenCreateRoot} className={theme.cta}>
             <Plus className="h-4 w-4" />
             Nova categoria
           </Button>
@@ -215,7 +228,7 @@ export function CategoriesPage() {
       </div>
 
       {/* Abas Despesas / Receitas */}
-      <div className="inline-flex w-fit rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900">
+      <div className="inline-flex w-fit gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-1">
         <button
           type="button"
           onClick={() => {
@@ -223,10 +236,10 @@ export function CategoriesPage() {
             setActionError(null);
           }}
           className={cn(
-            'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer',
+            'rounded-lg border px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer',
             activeTab === 'expense'
-              ? 'bg-white text-red-600 shadow-xs dark:bg-slate-800 dark:text-red-400'
-              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200',
+              ? expensesTheme.pillActive
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200',
           )}
         >
           Despesas
@@ -238,10 +251,10 @@ export function CategoriesPage() {
             setActionError(null);
           }}
           className={cn(
-            'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer',
+            'rounded-lg border px-4 py-1.5 text-sm font-medium transition-colors cursor-pointer',
             activeTab === 'income'
-              ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-800 dark:text-emerald-400'
-              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200',
+              ? incomeTheme.pillActive
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200',
           )}
         >
           Receitas
@@ -266,7 +279,7 @@ export function CategoriesPage() {
       )}
 
       {/* Árvore de categorias */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <Card className="overflow-hidden">
         {isError ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
             <AlertCircle className="h-8 w-8 text-red-500" />
@@ -292,27 +305,24 @@ export function CategoriesPage() {
             ))}
           </div>
         ) : filteredCategories.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-              <FolderTree className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-              {normalizedSearch
+          <EmptyState
+            domain={activeDomain}
+            icon={<FolderTree className="h-5 w-5" />}
+            title={
+              normalizedSearch
                 ? 'Nenhuma categoria encontrada para a busca'
-                : `Nenhuma categoria de ${activeTab === 'expense' ? 'despesa' : 'receita'} cadastrada`}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {normalizedSearch
+                : `Nenhuma categoria de ${activeTab === 'expense' ? 'despesa' : 'receita'} cadastrada`
+            }
+            description={
+              normalizedSearch
                 ? 'Tente outro termo ou limpe o filtro de pesquisa.'
-                : 'Crie categorias principais e adicione subcategorias para detalhar seus relatórios.'}
-            </p>
-            {!normalizedSearch && (
-              <Button size="sm" className="mt-2" onClick={handleOpenCreateRoot}>
-                <Plus className="h-3.5 w-3.5" />
-                Nova categoria
-              </Button>
-            )}
-          </div>
+                : 'Crie categorias principais e adicione subcategorias para detalhar seus relatórios.'
+            }
+            actionLabel={normalizedSearch ? 'Limpar busca' : '+ Nova categoria'}
+            onAction={
+              normalizedSearch ? () => setSearchQuery('') : handleOpenCreateRoot
+            }
+          />
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {filteredCategories.map((category) => {
@@ -380,7 +390,7 @@ export function CategoriesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleOpenCreateSub(category)}
-                          className="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400"
+                          className={cn('text-xs', theme.text)}
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Subcategoria
@@ -507,7 +517,7 @@ export function CategoriesPage() {
             })}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Modal de criação / edição */}
       <CategoryFormDialog

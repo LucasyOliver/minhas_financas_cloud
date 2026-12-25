@@ -2,6 +2,8 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Menu,
   Plus,
   Search,
@@ -78,6 +80,8 @@ export function Topbar({
     goToCurrentMonth,
     toggleSidebar,
     sidebarCollapsed,
+    privacyMode,
+    togglePrivacyMode,
     searchQuery,
     setSearchQuery,
     setQuickCreateOpen,
@@ -96,7 +100,7 @@ export function Topbar({
   const monthLabel = `${MONTH_NAMES[month - 1] ?? ''} / ${year}`;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-2.5 sm:gap-4 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--surface-card)] px-2.5 sm:gap-4 sm:px-4">
       {/* Left: Sidebar toggle + Logo */}
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {/* Mobile drawer trigger (< md) */}
@@ -206,6 +210,34 @@ export function Topbar({
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Privacy Mode Toggle */}
+        <button
+          type="button"
+          onClick={togglePrivacyMode}
+          aria-pressed={privacyMode}
+          aria-label={
+            privacyMode ? 'Desativar modo privado' : 'Ativar modo privado'
+          }
+          title="Modo privado (Shift+P)"
+          className={cn(
+            'flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer',
+            privacyMode
+              ? 'border-amber-500/25 bg-amber-500/12 px-2.5 text-amber-700 hover:bg-amber-500/20 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/20'
+              : 'w-9 border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+          )}
+        >
+          {privacyMode ? (
+            <>
+              <EyeOff className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span className="hidden text-xs font-medium sm:inline">
+                Privado
+              </span>
+            </>
+          ) : (
+            <Eye className="h-4 w-4 shrink-0" strokeWidth={2} />
+          )}
+        </button>
 
         {/* Circular Blue Quick-Create Button */}
         <button

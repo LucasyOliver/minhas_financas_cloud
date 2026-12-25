@@ -6,6 +6,7 @@ import { QuickActionDialog } from '@/components/layout/QuickActionDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import { CommandPalette } from '@/components/shared/CommandPalette';
+import { ScrollToTopButton } from '@/components/shared/ScrollToTopButton';
 import { ShortcutsModal } from '@/components/shared/ShortcutsModal';
 import { ToastProvider } from '@/components/shared/ToastProvider';
 import { TransactionDrawer } from '@/components/transactions/TransactionDrawer';
@@ -65,6 +66,7 @@ function parseSavedRoute(raw: string | null): string | null {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const mainRef = React.useRef<HTMLElement | null>(null);
   const pendingResumeRef = React.useRef<string | null>(null);
   const {
     activeProfileId,
@@ -205,7 +207,7 @@ export function AppShell() {
 
   return (
     <ToastProvider>
-      <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="flex h-screen flex-col overflow-hidden bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100">
         <Topbar
           mobileMenuOpen={mobileSidebarOpen}
           onToggleMobileMenu={() => setMobileSidebarOpen((prev) => !prev)}
@@ -251,10 +253,14 @@ export function AppShell() {
             mobileOpen={mobileSidebarOpen}
             onMobileClose={() => setMobileSidebarOpen(false)}
           />
-          <main className="flex-1 overflow-y-auto bg-[#F4F6FA] p-4 md:p-6 dark:bg-slate-950">
+          <main
+            ref={mainRef}
+            className="flex-1 overflow-y-auto bg-[var(--surface-canvas)] p-4 md:p-6"
+          >
             <Outlet />
           </main>
         </div>
+        <ScrollToTopButton targetRef={mainRef} />
         <QuickActionDialog />
         <TransactionDrawer
           open={transactionDrawerOpen}

@@ -28,6 +28,7 @@ import {
 
 import { useAuthMe, useLogout } from '@/hooks/useAuth';
 import { useSyncStatus } from '@/hooks/useBackups';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
 
@@ -35,6 +36,7 @@ interface NavItem {
   label: string;
   to: string;
   icon: LucideIcon;
+  domain: DomainKey;
   end?: boolean;
 }
 
@@ -44,15 +46,15 @@ interface Phase2Item {
 }
 
 const MVP_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', to: '/', icon: LayoutGrid, end: true },
-  { label: 'Contas', to: '/accounts', icon: Landmark },
-  { label: 'Lançamentos', to: '/transactions', icon: ArrowLeftRight },
-  { label: 'Cartões', to: '/cards', icon: CreditCard },
-  { label: 'Orçamentos', to: '/budgets', icon: Percent },
-  { label: 'Relatórios', to: '/reports', icon: FileBarChart2 },
-  { label: 'Gráficos', to: '/analytics', icon: PieChart },
-  { label: 'Categorias', to: '/categories', icon: Shapes },
-  { label: 'Tags', to: '/tags', icon: Tag },
+  { label: 'Dashboard', to: '/', icon: LayoutGrid, domain: 'dashboard', end: true },
+  { label: 'Contas', to: '/accounts', icon: Landmark, domain: 'accounts' },
+  { label: 'Lançamentos', to: '/transactions', icon: ArrowLeftRight, domain: 'transactions' },
+  { label: 'Cartões', to: '/cards', icon: CreditCard, domain: 'cards' },
+  { label: 'Orçamentos', to: '/budgets', icon: Percent, domain: 'budgets' },
+  { label: 'Relatórios', to: '/reports', icon: FileBarChart2, domain: 'reports' },
+  { label: 'Gráficos', to: '/analytics', icon: PieChart, domain: 'analytics' },
+  { label: 'Categorias', to: '/categories', icon: Shapes, domain: 'categories' },
+  { label: 'Tags', to: '/tags', icon: Tag, domain: 'tags' },
 ];
 
 const PHASE2_NAV_ITEMS: Phase2Item[] = [
@@ -111,6 +113,7 @@ export function Sidebar({
           <ul className="space-y-1">
             {MVP_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
+              const domainTheme = getDomainTheme(item.domain);
               return (
                 <li key={item.to}>
                   <NavLink
@@ -123,7 +126,7 @@ export function Sidebar({
                         'group flex h-10 items-center rounded-xl text-sm font-medium transition-colors',
                         collapsed ? 'justify-center px-0' : 'gap-3 px-3',
                         isActive
-                          ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                          ? domainTheme.sidebarActive
                           : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100',
                       )
                     }
@@ -199,7 +202,7 @@ export function Sidebar({
                 'relative flex h-9 items-center rounded-xl text-sm font-medium transition-colors',
                 collapsed ? 'justify-center px-0' : 'justify-between gap-2 px-3',
                 isCloudSyncRoute
-                  ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                  ? getDomainTheme('dashboard').sidebarActive
                   : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100',
               )}
             >
@@ -234,7 +237,7 @@ export function Sidebar({
                   'flex h-9 items-center rounded-xl text-sm font-medium transition-colors',
                   collapsed ? 'justify-center px-0' : 'gap-3 px-3',
                   isActive && !isCloudSyncRoute
-                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                    ? getDomainTheme('settings').sidebarActive
                     : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100',
                 )
               }
@@ -339,7 +342,7 @@ export function Sidebar({
       <aside
         aria-label="Navegação principal"
         className={cn(
-          'hidden shrink-0 flex-col border-r border-slate-200/80 bg-white transition-[width] duration-200 ease-in-out dark:border-slate-800 dark:bg-slate-900 md:flex',
+          'hidden shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-card)] transition-[width] duration-200 ease-in-out md:flex',
           sidebarCollapsed ? 'w-16' : 'w-60',
         )}
       >
@@ -366,7 +369,7 @@ export function Sidebar({
         <aside
           aria-label="Menu de navegação móvel"
           className={cn(
-            'fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-slate-200/80 bg-white shadow-xl transition-transform duration-200 ease-out dark:border-slate-800 dark:bg-slate-900',
+            'fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-xl transition-transform duration-200 ease-out',
             mobileOpen ? 'translate-x-0' : '-translate-x-full',
           )}
         >

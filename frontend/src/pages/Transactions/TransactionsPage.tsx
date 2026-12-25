@@ -25,10 +25,14 @@ import {
 } from 'lucide-react';
 
 import { transactionsApi } from '@/api/transactions';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { MoneyValue } from '@/components/shared/MoneyValue';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { RecurrenceScopeDialog } from '@/components/transactions/RecurrenceScopeDialog';
 import { TransactionDrawer } from '@/components/transactions/TransactionDrawer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, SubCard } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useCategories, useTags } from '@/hooks/useCategories';
@@ -38,7 +42,8 @@ import {
   useToggleTransactionEffective,
   useTransactions,
 } from '@/hooks/useTransactions';
-import { formatCentsToBRL, MONTH_NAMES_PT } from '@/lib/currency';
+import { MONTH_NAMES_PT } from '@/lib/currency';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { useAppState } from '@/stores/appStore';
@@ -76,12 +81,6 @@ function getTodayISO(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-function getSignedColorClass(cents: number): string {
-  if (cents > 0) return 'text-emerald-600 dark:text-emerald-400';
-  if (cents < 0) return 'text-red-600 dark:text-red-400';
-  return 'text-slate-600 dark:text-slate-300';
 }
 
 function isValidCreateTxType(value: string | null): value is CreateTxType {
@@ -408,20 +407,31 @@ export function TransactionsPage() {
     (deletingTx.recurrence_type === 'fixed' ||
       deletingTx.recurrence_type === 'installment');
 
+  const activeDomain: DomainKey =
+    typeFilter === 'expense'
+      ? 'expenses'
+      : typeFilter === 'income'
+        ? 'income'
+        : 'transactions';
+  const theme = getDomainTheme(activeDomain);
+
   return (
     <div className="flex min-h-full flex-col gap-4">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Lançamentos
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Extrato mensal — {monthLabel}
-            {data
-              ? ` · ${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`
-              : ''}
-          </p>
+        <div className="flex items-stretch gap-3">
+          <PageHeaderAccent domain={activeDomain} />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Lançamentos
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Extrato mensal — {monthLabel}
+              {data
+                ? ` · ${total} ${total === 1 ? 'lançamento' : 'lançamentos'}`
+                : ''}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -439,7 +449,10 @@ export function TransactionsPage() {
             </Badge>
           )}
 
-          <Button onClick={() => handleOpenCreate('expense')}>
+          <Button
+            onClick={() => handleOpenCreate('expense')}
+            className={theme.cta}
+          >
             <Plus className="h-4 w-4" />
             Novo lançamento
           </Button>
@@ -511,18 +524,22 @@ export function TransactionsPage() {
       )}
 
       {/* Barra de filtros inline */}
-      <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <Card className="space-y-2.5 p-3.5">
         {/* Linha 1: Tipo, Situação, Recorrência, Limpar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             {/* Tipo */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+            <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-0.5">
               {(
                 [
-                  { value: '', label: 'Todos' },
-                  { value: 'expense', label: 'Despesas' },
-                  { value: 'income', label: 'Receitas' },
-                  { value: 'transfer', label: 'Transferências' },
+                  { value: '', label: 'Todos', domain: 'transactions' },
+                  { value: 'expense', label: 'Despesas', domain: 'expenses' },
+                  { value: 'income', label: 'Receitas', domain: 'income' },
+                  {
+                    value: 'transfer',
+                    label: 'Transferências',
+                    domain: 'accounts',
+                  },
                 ] as const
               ).map((opt) => (
                 <button
@@ -530,10 +547,10 @@ export function TransactionsPage() {
                   type="button"
                   onClick={() => setTypeFilter(opt.value)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                     typeFilter === opt.value
-                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                      ? getDomainTheme(opt.domain).pillActive
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                   )}
                 >
                   {opt.label}
@@ -542,7 +559,7 @@ export function TransactionsPage() {
             </div>
 
             {/* Situação */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+            <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-0.5">
               {(
                 [
                   { value: 'all', label: 'Todas' },
@@ -555,10 +572,10 @@ export function TransactionsPage() {
                   type="button"
                   onClick={() => setStatusFilter(opt.value)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                     statusFilter === opt.value
-                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                      ? theme.pillActive
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                   )}
                 >
                   {opt.label}
@@ -567,7 +584,7 @@ export function TransactionsPage() {
             </div>
 
             {/* Recorrência */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5 dark:border-slate-800 dark:bg-slate-800/60">
+            <div className="inline-flex gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-0.5">
               {(
                 [
                   { value: '', label: 'Todas' },
@@ -581,10 +598,10 @@ export function TransactionsPage() {
                   type="button"
                   onClick={() => setRecurrenceFilter(opt.value)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                     recurrenceFilter === opt.value
-                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                      ? theme.pillActive
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                   )}
                 >
                   {opt.label}
@@ -707,10 +724,10 @@ export function TransactionsPage() {
             <option value="amount_asc">Menor valor</option>
           </select>
         </div>
-      </div>
+      </Card>
 
       {/* Tabela principal de alta densidade */}
-      <div className="flex-1 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <Card className="flex-1 overflow-hidden">
         {isError ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
             <AlertCircle className="h-8 w-8 text-red-500" />
@@ -802,44 +819,41 @@ export function TransactionsPage() {
                     ))
                   ) : items.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-16 text-center">
-                        <div className="mx-auto flex max-w-sm flex-col items-center gap-2">
-                          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-                            {hasActiveFilters || trimmedSearch ? (
+                      <td colSpan={8} className="p-0">
+                        <EmptyState
+                          domain={activeDomain}
+                          icon={
+                            hasActiveFilters || trimmedSearch ? (
                               <Filter className="h-5 w-5" />
                             ) : (
                               <Receipt className="h-5 w-5" />
-                            )}
-                          </div>
-                          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                            {hasActiveFilters || trimmedSearch
+                            )
+                          }
+                          title={
+                            hasActiveFilters || trimmedSearch
                               ? 'Nenhum lançamento encontrado com os filtros atuais'
-                              : `Nenhum lançamento em ${monthLabel}`}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {hasActiveFilters || trimmedSearch
+                              : `Nenhum lançamento em ${monthLabel}`
+                          }
+                          description={
+                            hasActiveFilters || trimmedSearch
                               ? 'Tente ajustar os filtros ou mudar o período selecionado.'
-                              : 'Registre sua primeira receita, despesa ou transferência deste mês.'}
-                          </p>
-                          <div className="mt-2 flex items-center gap-2">
-                            {hasActiveFilters && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={handleClearFilters}
-                              >
-                                Limpar filtros
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              onClick={() => handleOpenCreate('expense')}
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              Novo lançamento
-                            </Button>
-                          </div>
-                        </div>
+                              : 'Registre sua primeira receita, despesa ou transferência deste mês.'
+                          }
+                          actionLabel={
+                            hasActiveFilters
+                              ? 'Limpar filtros'
+                              : trimmedSearch
+                                ? 'Limpar busca'
+                                : '+ Novo lançamento'
+                          }
+                          onAction={
+                            hasActiveFilters
+                              ? handleClearFilters
+                              : trimmedSearch
+                                ? () => setSearchQuery('')
+                                : () => handleOpenCreate('expense')
+                          }
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -860,20 +874,6 @@ export function TransactionsPage() {
                           ? `Efetivação: ${formatISODateBR(tx.date_effective)}`
                           : 'Situação: Pendente',
                       ].join('\n');
-
-                      const amountColorClass =
-                        tx.type === 'income'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : tx.type === 'transfer'
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : 'text-red-600 dark:text-red-400';
-
-                      const amountPrefix =
-                        tx.type === 'income'
-                          ? '+'
-                          : tx.type === 'transfer'
-                            ? ''
-                            : '-';
 
                       return (
                         <tr
@@ -1088,14 +1088,28 @@ export function TransactionsPage() {
                           </td>
 
                           {/* Valor */}
-                          <td
-                            className={cn(
-                              'px-3 py-3 text-right font-semibold tabular-nums whitespace-nowrap',
-                              amountColorClass,
+                          <td className="px-3 py-3 text-right whitespace-nowrap">
+                            {tx.type === 'income' ? (
+                              <MoneyValue
+                                cents={Math.abs(tx.amount_cents)}
+                                signed
+                                tone="income"
+                                size="sm"
+                              />
+                            ) : tx.type === 'transfer' ? (
+                              <MoneyValue
+                                cents={Math.abs(tx.amount_cents)}
+                                tone="inherit"
+                                size="sm"
+                                className="text-blue-600 dark:text-blue-400"
+                              />
+                            ) : (
+                              <MoneyValue
+                                cents={-Math.abs(tx.amount_cents)}
+                                tone="expense"
+                                size="sm"
+                              />
                             )}
-                          >
-                            {amountPrefix}
-                            {formatCentsToBRL(tx.amount_cents)}
                           </td>
 
                           {/* Ações */}
@@ -1178,13 +1192,13 @@ export function TransactionsPage() {
             )}
           </>
         )}
-      </div>
+      </Card>
 
       {/* Barra flutuante inferior com resumo do período */}
       <div className="sticky bottom-0 z-20 mt-auto flex justify-end pt-2 pointer-events-none">
-        <div className="pointer-events-auto relative flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-slate-200/90 bg-white/95 px-5 py-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/95">
+        <div className="pointer-events-auto relative flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)]/95 px-5 py-3 shadow-lg backdrop-blur-md">
           {detailsOpen && (
-            <div className="absolute right-0 bottom-full mb-2 w-76 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="absolute right-0 bottom-full mb-2 w-76 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3.5 text-xs shadow-xl">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   Detalhamento do período
@@ -1198,110 +1212,123 @@ export function TransactionsPage() {
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="space-y-1.5">
+              <SubCard className="space-y-1.5 p-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Receitas efetivadas
                   </span>
-                  <span className="font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {formatCentsToBRL(summary.income_effective_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={summary.income_effective_cents}
+                    tone="income"
+                    size="xs"
+                  />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Receitas pendentes
                   </span>
-                  <span className="font-medium tabular-nums text-emerald-600/80 dark:text-emerald-400/80">
-                    {formatCentsToBRL(summary.income_pending_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={summary.income_pending_cents}
+                    tone="income"
+                    size="xs"
+                    className="opacity-80"
+                  />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Despesas efetivadas
                   </span>
-                  <span className="font-medium tabular-nums text-red-600 dark:text-red-400">
-                    {formatCentsToBRL(summary.expense_effective_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={summary.expense_effective_cents}
+                    tone="expense"
+                    size="xs"
+                  />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--text-secondary)]">
                     Despesas pendentes
                   </span>
-                  <span className="font-medium tabular-nums text-red-600/80 dark:text-red-400/80">
-                    {formatCentsToBRL(summary.expense_pending_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={summary.expense_pending_cents}
+                    tone="expense"
+                    size="xs"
+                    className="opacity-80"
+                  />
                 </div>
-                <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-1.5">
                   <span className="font-medium text-slate-600 dark:text-slate-300">
                     Saldo previsto
                   </span>
-                  <span
-                    className={cn(
-                      'font-semibold tabular-nums',
-                      getSignedColorClass(summary.net_projected_cents),
-                    )}
-                  >
-                    {formatCentsToBRL(summary.net_projected_cents)}
-                  </span>
+                  <MoneyValue
+                    cents={summary.net_projected_cents}
+                    tone="auto"
+                    size="xs"
+                  />
                 </div>
-              </div>
+              </SubCard>
             </div>
           )}
 
           <div className="flex items-center gap-1.5 text-xs">
             <PlusCircle className="h-4 w-4 text-emerald-500" />
-            <span className="text-slate-500 dark:text-slate-400">Receitas:</span>
-            <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-              {formatCentsToBRL(
-                summary.income_effective_cents + summary.income_pending_cents,
-              )}
-            </span>
+            <span className="text-[var(--text-secondary)]">Receitas:</span>
+            <MoneyValue
+              cents={
+                summary.income_effective_cents + summary.income_pending_cents
+              }
+              tone="income"
+              size="xs"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
             <MinusCircle className="h-4 w-4 text-red-500" />
-            <span className="text-slate-500 dark:text-slate-400">Despesas:</span>
-            <span className="font-semibold tabular-nums text-red-600 dark:text-red-400">
-              {formatCentsToBRL(
-                summary.expense_effective_cents + summary.expense_pending_cents,
-              )}
-            </span>
+            <span className="text-[var(--text-secondary)]">Despesas:</span>
+            <MoneyValue
+              cents={
+                summary.expense_effective_cents + summary.expense_pending_cents
+              }
+              tone="expense"
+              size="xs"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
-              <DollarSign className="h-3 w-3" />
-            </span>
-            <span className="text-slate-500 dark:text-slate-400">
-              Saldo efetivado:
-            </span>
             <span
               className={cn(
-                'font-semibold tabular-nums',
-                getSignedColorClass(summary.net_effective_cents),
+                'flex h-4 w-4 items-center justify-center rounded-full',
+                theme.badge,
               )}
             >
-              {formatCentsToBRL(summary.net_effective_cents)}
+              <DollarSign className="h-3 w-3" />
             </span>
+            <span className="text-[var(--text-secondary)]">
+              Saldo efetivado:
+            </span>
+            <MoneyValue
+              cents={summary.net_effective_cents}
+              tone="auto"
+              size="xs"
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
             <Clock className="h-4 w-4 text-blue-500" />
-            <span className="text-slate-500 dark:text-slate-400">Previsto:</span>
-            <span
-              className={cn(
-                'font-semibold tabular-nums',
-                getSignedColorClass(summary.net_projected_cents),
-              )}
-            >
-              {formatCentsToBRL(summary.net_projected_cents)}
-            </span>
+            <span className="text-[var(--text-secondary)]">Previsto:</span>
+            <MoneyValue
+              cents={summary.net_projected_cents}
+              tone="auto"
+              size="xs"
+            />
           </div>
 
           <button
             type="button"
             onClick={() => setDetailsOpen((prev) => !prev)}
-            className="ml-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 cursor-pointer"
+            className={cn(
+              'ml-1 text-xs font-medium hover:underline cursor-pointer',
+              theme.text,
+            )}
           >
             Detalhes
           </button>
@@ -1353,9 +1380,11 @@ export function TransactionsPage() {
               </p>
               <p className="mt-1 text-slate-500 dark:text-slate-400">
                 {formatISODateBR(deletingTx.date_due)} ·{' '}
-                <span className="font-medium tabular-nums">
-                  {formatCentsToBRL(deletingTx.amount_cents)}
-                </span>
+                <MoneyValue
+                  cents={deletingTx.amount_cents}
+                  size="xs"
+                  tone="default"
+                />
               </p>
             </div>
 

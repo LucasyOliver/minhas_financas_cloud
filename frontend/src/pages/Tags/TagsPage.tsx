@@ -2,8 +2,11 @@ import * as React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Label, Switch } from '@/components/ui/form-controls';
 import { Input } from '@/components/ui/input';
@@ -13,6 +16,7 @@ import {
   useTags,
   useUpdateTag,
 } from '@/hooks/useCategories';
+import { getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { useAppState } from '@/stores/appStore';
 import type { TagOut } from '@/types/categories';
@@ -142,18 +146,23 @@ export function TagsPage() {
     }
   };
 
+  const theme = getDomainTheme('tags');
+
   return (
     <div className="flex flex-col gap-4 pb-8">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Tags
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Etiquetas transversais para agrupar lançamentos, viagens, projetos e reembolsos ·{' '}
-            {filteredTags.length} {filteredTags.length === 1 ? 'tag' : 'tags'}
-          </p>
+        <div className="flex items-stretch gap-3">
+          <PageHeaderAccent domain="tags" />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Tags
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Etiquetas transversais para agrupar lançamentos, viagens, projetos e reembolsos ·{' '}
+              {filteredTags.length} {filteredTags.length === 1 ? 'tag' : 'tags'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -171,7 +180,7 @@ export function TagsPage() {
             </Badge>
           )}
 
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-1.5">
             <Switch
               id="toggle-archived-tags"
               checked={showArchived}
@@ -185,7 +194,7 @@ export function TagsPage() {
             </Label>
           </div>
 
-          <Button onClick={handleOpenCreate}>
+          <Button onClick={handleOpenCreate} className={theme.cta}>
             <Plus className="h-4 w-4" />
             Nova tag
           </Button>
@@ -241,34 +250,33 @@ export function TagsPage() {
           ))}
         </div>
       ) : filteredTags.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-6 py-16 text-center dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
-            <Tag className="h-5 w-5" />
-          </div>
-          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-            {normalizedSearch
-              ? 'Nenhuma tag encontrada para a busca'
-              : 'Nenhuma tag cadastrada ainda'}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {normalizedSearch
-              ? 'Tente outro termo ou limpe a busca na barra superior.'
-              : 'Crie tags como "Reembolso", "Viagem" ou "Trabalho" para cruzar dados entre categorias.'}
-          </p>
-          {!normalizedSearch && (
-            <Button size="sm" className="mt-2" onClick={handleOpenCreate}>
-              <Plus className="h-3.5 w-3.5" />
-              Criar primeira tag
-            </Button>
-          )}
-        </div>
+        <Card>
+          <EmptyState
+            domain="tags"
+            icon={<Tag className="h-5 w-5" />}
+            title={
+              normalizedSearch
+                ? 'Nenhuma tag encontrada para a busca'
+                : 'Nenhuma tag cadastrada ainda'
+            }
+            description={
+              normalizedSearch
+                ? 'Tente outro termo ou limpe a busca na barra superior.'
+                : 'Crie tags como "Reembolso", "Viagem" ou "Trabalho" para cruzar dados entre categorias.'
+            }
+            actionLabel={normalizedSearch ? 'Limpar busca' : '+ Nova tag'}
+            onAction={
+              normalizedSearch ? () => setSearchQuery('') : handleOpenCreate
+            }
+          />
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {filteredTags.map((tag) => (
             <div
               key={tag.id}
               className={cn(
-                'flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-xs transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700',
+                'flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-4 py-3.5 shadow-none transition-colors hover:border-slate-300 dark:hover:border-slate-700',
                 tag.is_archived && 'opacity-60',
               )}
             >

@@ -35,11 +35,15 @@ import {
   YAxis,
 } from 'recharts';
 
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
+import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useReportQuery } from '@/hooks/useReports';
-import { formatCentsToBRL, formatPercentBR } from '@/lib/currency';
+import { formatPercentBR } from '@/lib/currency';
+import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { useAppState } from '@/stores/appStore';
@@ -190,14 +194,15 @@ function matchesSelectedGroup(
 }
 
 interface DonutSliceLabelProps {
-  cx?: number;
-  cy?: number;
+  cx?: number | string;
+  cy?: number | string;
   midAngle?: number;
-  innerRadius?: number;
-  outerRadius?: number;
+  innerRadius?: number | string;
+  outerRadius?: number | string;
   percent?: number;
   sharePercent?: number;
   payload?: { sharePercent?: number };
+  hidePercent?: boolean;
 }
 
 function renderDonutLabel({
@@ -209,6 +214,7 @@ function renderDonutLabel({
   percent = 0,
   sharePercent,
   payload,
+  hidePercent = false,
 }: DonutSliceLabelProps) {
   const resolvedPercent =
     typeof sharePercent === 'number'
@@ -221,9 +227,13 @@ function renderDonutLabel({
 
   if (resolvedPercent < 5) return null;
   const rad = Math.PI / 180;
-  const radius = innerRadius + (outerRadius - innerRadius) * 0.55;
-  const x = cx + radius * Math.cos(-midAngle * rad);
-  const y = cy + radius * Math.sin(-midAngle * rad);
+  const nCx = Number(cx);
+  const nCy = Number(cy);
+  const nInner = Number(innerRadius);
+  const nOuter = Number(outerRadius);
+  const radius = nInner + (nOuter - nInner) * 0.55;
+  const x = nCx + radius * Math.cos(-midAngle * rad);
+  const y = nCy + radius * Math.sin(-midAngle * rad);
   return (
     <text
       x={x}
@@ -233,7 +243,7 @@ function renderDonutLabel({
       dominantBaseline="central"
       className="text-[11px] font-semibold"
     >
-      {formatPercentBR(resolvedPercent)}
+      {hidePercent ? '••%' : formatPercentBR(resolvedPercent)}
     </text>
   );
 }
@@ -241,7 +251,8 @@ function renderDonutLabel({
 export function ReportDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { year, month } = useAppState();
+  const { year, month, privacyMode, showPercentagesInPrivacy } = useAppState();
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const routeState = location.state as { filter?: ReportFilterIn } | null;
 
@@ -274,9 +285,11 @@ export function ReportDetailPage() {
       ...group,
       fillColor: group.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
       valueReais: Math.abs(group.total_cents) / 100,
-      plainLabel: formatPlainBRL(Math.abs(group.total_cents)),
+      plainLabel: privacyMode
+        ? formatMoneyMasked(Math.abs(group.total_cents), true)
+        : formatPlainBRL(Math.abs(group.total_cents)),
     }));
-  }, [data?.groups]);
+  }, [data?.groups, privacyMode]);
 
   const donutGroups = React.useMemo(
     () =>
@@ -339,10 +352,18 @@ export function ReportDetailPage() {
     return formatISODateBR(tx.date_due);
   };
 
+  const activeDomain: DomainKey =
+    activeFilter.report_type === 'expense'
+      ? 'expenses'
+      : activeFilter.report_type === 'income'
+        ? 'income'
+        : 'reports';
+  const activeTheme = getDomainTheme(activeDomain);
+
   return (
     <div className="flex flex-col gap-5 pb-8">
       {/* Top Header Bar (faithful to desktop6.png) */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-5 py-3.5">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -354,12 +375,17 @@ export function ReportDetailPage() {
             <ArrowLeft className="h-5 w-5" />
           </button>
 
+          <PageHeaderAccent domain={activeDomain} />
+
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Relatórios
               </h1>
-              <Badge variant="secondary" className="text-[11px]">
+              <Badge
+                variant="secondary"
+                className={cn('text-[11px]', activeTheme.badge)}
+              >
                 {REPORT_TYPE_LABELS[activeFilter.report_type]}
               </Badge>
               <span className="text-xs text-slate-400 dark:text-slate-500">
@@ -367,25 +393,31 @@ export function ReportDetailPage() {
                 {formatISODateBR(activeFilter.date_end)}
               </span>
             </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              {data ? formatCentsToBRL(data.total_cents) : 'Carregando...'}
-            </p>
+            <div className="mt-0.5">
+              {data ? (
+                <MoneyValue cents={data.total_cents} size="sm" tone="muted" />
+              ) : (
+                <span className="text-sm font-medium text-[var(--text-secondary)]">
+                  Carregando...
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Right: View Switcher Buttons (Donut, Barras, Lista, Evolução, Editar filtros) */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 rounded-full bg-slate-100/90 p-1 dark:bg-slate-800">
+          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
             <button
               type="button"
               onClick={() => setViewMode('donut')}
               title="Visualização em Donut"
               aria-label="Donut"
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer',
                 viewMode === 'donut'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
+                  ? activeTheme.pillActive
+                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
               )}
             >
               <PieChartIcon className="h-3.5 w-3.5" />
@@ -398,10 +430,10 @@ export function ReportDetailPage() {
               title="Visualização em Barras"
               aria-label="Barras"
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer',
                 viewMode === 'bars'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
+                  ? activeTheme.pillActive
+                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
               )}
             >
               <BarChart3 className="h-3.5 w-3.5" />
@@ -415,10 +447,10 @@ export function ReportDetailPage() {
                 title="Visualização de Evolução"
                 aria-label="Evolução"
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
+                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer',
                   viewMode === 'evolution'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
+                    ? activeTheme.pillActive
+                    : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
                 )}
               >
                 <TrendingUp className="h-3.5 w-3.5" />
@@ -432,10 +464,10 @@ export function ReportDetailPage() {
               title="Lista de lançamentos"
               aria-label="Lista de lançamentos"
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer',
                 viewMode === 'list'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
+                  ? activeTheme.pillActive
+                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100',
               )}
             >
               <List className="h-3.5 w-3.5" />
@@ -518,40 +550,44 @@ export function ReportDetailPage() {
 
             {chartGroups.length === 0 ? (
               <div className="space-y-3 p-5 text-sm">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-[var(--text-secondary)]">
                   {activeFilter.group_by === 'none'
                     ? 'Agrupamento desativado — resumo geral do período:'
                     : 'Nenhum grupo encontrado para os filtros aplicados.'}
                 </p>
-                <div className="space-y-2 rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/50">
+                <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-3.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500 dark:text-slate-400">
+                    <span className="text-[var(--text-secondary)]">
                       Total receitas
                     </span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {formatCentsToBRL(data.total_income_cents)}
-                    </span>
+                    <MoneyValue
+                      cents={data.total_income_cents}
+                      size="xs"
+                      tone="income"
+                    />
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500 dark:text-slate-400">
+                    <span className="text-[var(--text-secondary)]">
                       Total despesas
                     </span>
-                    <span className="font-semibold text-red-600 dark:text-red-400">
-                      {formatCentsToBRL(data.total_expense_cents)}
-                    </span>
+                    <MoneyValue
+                      cents={data.total_expense_cents}
+                      size="xs"
+                      tone="expense"
+                    />
                   </div>
-                  <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
+                  <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-2 text-xs">
                     <span className="font-medium text-slate-700 dark:text-slate-200">
                       Lançamentos
                     </span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                       {data.transactions.length}
                     </span>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="max-h-[620px] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+              <div className="max-h-[620px] divide-y divide-[var(--border-hairline)] overflow-y-auto">
                 {chartGroups.map((group) => {
                   const isSelected = selectedGroupKey === group.key;
                   return (
@@ -587,9 +623,11 @@ export function ReportDetailPage() {
                           >
                             {group.label}
                           </p>
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            {formatPercentBR(group.percent)} •{' '}
-                            {group.transaction_count}{' '}
+                          <p className="text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
+                            {hidePercent
+                              ? '••%'
+                              : formatPercentBR(group.percent)}{' '}
+                            • {group.transaction_count}{' '}
                             {group.transaction_count === 1
                               ? 'lançamento'
                               : 'lançamentos'}
@@ -597,9 +635,12 @@ export function ReportDetailPage() {
                         </div>
                       </div>
 
-                      <span className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                        {formatCentsToBRL(group.total_cents)}
-                      </span>
+                      <MoneyValue
+                        cents={group.total_cents}
+                        size="sm"
+                        tone="default"
+                        className="shrink-0"
+                      />
                     </button>
                   );
                 })}
@@ -609,23 +650,43 @@ export function ReportDetailPage() {
             {/* Totals Footer */}
             {(activeFilter.report_type === 'cashflow' ||
               activeFilter.report_type === 'all') && (
-              <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-xs dark:border-slate-800 dark:bg-slate-800/30">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Receitas</span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                    {formatCentsToBRL(data.total_income_cents)}
-                  </span>
+              <div className="space-y-1.5 border-t border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-5 py-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-secondary)]">Receitas</span>
+                  <MoneyValue
+                    cents={data.total_income_cents}
+                    size="xs"
+                    tone="income"
+                  />
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Despesas</span>
-                  <span className="font-semibold text-red-600 dark:text-red-400">
-                    {formatCentsToBRL(data.total_expense_cents)}
-                  </span>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-secondary)]">Despesas</span>
+                  <MoneyValue
+                    cents={data.total_expense_cents}
+                    size="xs"
+                    tone="expense"
+                  />
                 </div>
                 {(data.saved_cents > 0 || data.withdrawal_cents > 0) && (
-                  <div className="flex justify-between pt-1 text-[11px] text-slate-400">
-                    <span>Poupado: {formatCentsToBRL(data.saved_cents)}</span>
-                    <span>Resgates: {formatCentsToBRL(data.withdrawal_cents)}</span>
+                  <div className="flex flex-wrap justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                    <span className="inline-flex items-baseline gap-1">
+                      <span>Poupado:</span>
+                      <MoneyValue
+                        cents={data.saved_cents}
+                        size="xs"
+                        tone="muted"
+                        className="text-[11px]"
+                      />
+                    </span>
+                    <span className="inline-flex items-baseline gap-1">
+                      <span>Resgates:</span>
+                      <MoneyValue
+                        cents={data.withdrawal_cents}
+                        size="xs"
+                        tone="muted"
+                        className="text-[11px]"
+                      />
+                    </span>
                   </div>
                 )}
               </div>
@@ -638,15 +699,27 @@ export function ReportDetailPage() {
               {/* Selected Group Highlight Banner */}
               {selectedGroup && (
                 <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2 text-xs text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: selectedGroup.fillColor }}
                     />
-                    <span>
-                      Destacando <strong>{selectedGroup.label}</strong> (
-                      {formatCentsToBRL(selectedGroup.total_cents)} •{' '}
-                      {formatPercentBR(selectedGroup.percent)})
+                    <span className="inline-flex flex-wrap items-baseline gap-1">
+                      <span>Destacando</span>
+                      <strong>{selectedGroup.label}</strong>
+                      <span>(</span>
+                      <MoneyValue
+                        cents={selectedGroup.total_cents}
+                        size="xs"
+                        tone="inherit"
+                      />
+                      <span>
+                        •{' '}
+                        {hidePercent
+                          ? '••%'
+                          : formatPercentBR(selectedGroup.percent)}
+                        )
+                      </span>
                     </span>
                   </div>
                   <button
@@ -663,15 +736,15 @@ export function ReportDetailPage() {
               {/* MODE 1: BARS (Vertical | Horizontal segmented switcher faithful to desktop6.png) */}
               {viewMode === 'bars' && (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
                     <button
                       type="button"
                       onClick={() => setBarOrientation('vertical')}
                       className={cn(
-                        'flex items-center justify-center gap-2 py-2 text-xs font-semibold transition-colors cursor-pointer',
+                        'flex items-center justify-center gap-2 rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer',
                         barOrientation === 'vertical'
-                          ? 'bg-red-50 text-red-600 ring-1 ring-inset ring-red-300 dark:bg-red-950/40 dark:text-red-400 dark:ring-red-800'
-                          : 'bg-white text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
+                          ? activeTheme.pillActive
+                          : 'border-transparent text-slate-600 hover:bg-[var(--surface-card)]/70 dark:text-slate-300',
                       )}
                     >
                       <BarChart2 className="h-4 w-4" />
@@ -681,10 +754,10 @@ export function ReportDetailPage() {
                       type="button"
                       onClick={() => setBarOrientation('horizontal')}
                       className={cn(
-                        'flex items-center justify-center gap-2 border-l border-slate-200 py-2 text-xs font-semibold transition-colors dark:border-slate-700 cursor-pointer',
+                        'flex items-center justify-center gap-2 rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer',
                         barOrientation === 'horizontal'
-                          ? 'bg-red-50 text-red-600 ring-1 ring-inset ring-red-300 dark:bg-red-950/40 dark:text-red-400 dark:ring-red-800'
-                          : 'bg-white text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
+                          ? activeTheme.pillActive
+                          : 'border-transparent text-slate-600 hover:bg-[var(--surface-card)]/70 dark:text-slate-300',
                       )}
                     >
                       <AlignLeft className="h-4 w-4" />
@@ -693,19 +766,14 @@ export function ReportDetailPage() {
                   </div>
 
                   {chartGroups.length === 0 ? (
-                    <div className="flex h-80 flex-col items-center justify-center gap-2 text-center text-slate-400">
-                      <BarChart3 className="h-10 w-10 opacity-40" />
-                      <p className="text-sm font-medium">
-                        Nenhum dado agrupado para exibir no gráfico de barras
-                      </p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setViewMode('list')}
-                      >
-                        Ver lista de lançamentos
-                      </Button>
-                    </div>
+                    <EmptyState
+                      domain={activeDomain}
+                      icon={<BarChart3 className="h-6 w-6" />}
+                      title="Nenhum dado agrupado"
+                      description="Nenhum dado agrupado foi encontrado para exibir no gráfico de barras."
+                      actionLabel="Ver lista de lançamentos"
+                      onAction={() => setViewMode('list')}
+                    />
                   ) : barOrientation === 'horizontal' ? (
                     <div style={{ height: barChartHeight }} className="w-full">
                       <ResponsiveContainer width="100%" height="100%">
@@ -721,7 +789,11 @@ export function ReportDetailPage() {
                           />
                           <XAxis
                             type="number"
-                            tickFormatter={formatCompactReais}
+                            tickFormatter={(val: number) =>
+                              privacyMode
+                                ? formatMoneyMasked(Math.round(val * 100), true)
+                                : formatCompactReais(val)
+                            }
                             tick={{ fontSize: 11, fill: '#94A3B8' }}
                             axisLine={false}
                             tickLine={false}
@@ -745,7 +817,11 @@ export function ReportDetailPage() {
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.percent)})
+                                    {formatMoneyMasked(row.total_cents, privacyMode)} (
+                                    {hidePercent
+                                      ? '••%'
+                                      : formatPercentBR(row.percent)}
+                                    )
                                   </p>
                                   <p className="text-[11px] text-slate-400">
                                     {row.transaction_count}{' '}
@@ -814,11 +890,15 @@ export function ReportDetailPage() {
                             height={chartGroups.length > 6 ? 60 : 32}
                           />
                           <YAxis
-                            tickFormatter={formatCompactReais}
+                            tickFormatter={(val: number) =>
+                              privacyMode
+                                ? formatMoneyMasked(Math.round(val * 100), true)
+                                : formatCompactReais(val)
+                            }
                             tick={{ fontSize: 11, fill: '#94A3B8' }}
                             axisLine={false}
                             tickLine={false}
-                            width={54}
+                            width={privacyMode ? 62 : 54}
                           />
                           <Tooltip
                             cursor={{ fill: 'rgba(148,163,184,0.08)' }}
@@ -831,7 +911,11 @@ export function ReportDetailPage() {
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.percent)})
+                                    {formatMoneyMasked(row.total_cents, privacyMode)} (
+                                    {hidePercent
+                                      ? '••%'
+                                      : formatPercentBR(row.percent)}
+                                    )
                                   </p>
                                 </div>
                               );
@@ -879,12 +963,16 @@ export function ReportDetailPage() {
               {viewMode === 'donut' && (
                 <div>
                   {chartGroups.length === 0 ? (
-                    <div className="flex h-80 flex-col items-center justify-center gap-2 text-slate-400">
-                      <PieChartIcon className="h-10 w-10 opacity-40" />
-                      <p className="text-sm font-medium">
-                        Nenhum dado agrupado para o gráfico Donut
-                      </p>
-                    </div>
+                    <EmptyState
+                      domain={activeDomain}
+                      icon={<PieChartIcon className="h-6 w-6" />}
+                      title="Sem dados para o gráfico Donut"
+                      description="Nenhum dado agrupado foi encontrado para os filtros aplicados."
+                      actionLabel="Ajustar filtros"
+                      onAction={() =>
+                        navigate('/reports', { state: { filter: activeFilter } })
+                      }
+                    />
                   ) : (
                     <div className="relative mx-auto h-[420px] w-full max-w-[460px]">
                       <ResponsiveContainer width="100%" height="100%">
@@ -901,7 +989,9 @@ export function ReportDetailPage() {
                             strokeWidth={2}
                             stroke="#ffffff"
                             labelLine={false}
-                            label={renderDonutLabel}
+                            label={(props) =>
+                              renderDonutLabel({ ...props, hidePercent })
+                            }
                             onClick={(entry) => {
                               const key = (entry as unknown as { key?: string })?.key;
                               if (key) toggleGroupSelection(key);
@@ -931,7 +1021,11 @@ export function ReportDetailPage() {
                                     {row.label}
                                   </p>
                                   <p className="mt-0.5 text-slate-600 dark:text-slate-300">
-                                    {formatCentsToBRL(row.total_cents)} ({formatPercentBR(row.sharePercent)})
+                                    {formatMoneyMasked(row.total_cents, privacyMode)} (
+                                    {hidePercent
+                                      ? '••%'
+                                      : formatPercentBR(row.sharePercent)}
+                                    )
                                   </p>
                                 </div>
                               );
@@ -940,17 +1034,29 @@ export function ReportDetailPage() {
                         </PieChart>
                       </ResponsiveContainer>
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
-                        <span className="max-w-[160px] truncate text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <span className="max-w-[160px] truncate text-xs font-medium text-[var(--text-secondary)]">
                           {selectedGroup ? selectedGroup.label : 'Total'}
                         </span>
-                        <span className="mt-0.5 text-lg font-bold text-slate-900 dark:text-slate-100">
-                          {formatCentsToBRL(
-                            selectedGroup ? selectedGroup.total_cents : data.total_cents,
-                          )}
-                        </span>
+                        <MoneyValue
+                          cents={
+                            selectedGroup
+                              ? selectedGroup.total_cents
+                              : data.total_cents
+                          }
+                          size="lg"
+                          tone="default"
+                          className="mt-0.5 text-lg"
+                        />
                         {selectedGroup && (
-                          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            {formatPercentBR(selectedGroup.percent)}
+                          <span
+                            className={cn(
+                              'text-xs font-semibold tabular-nums',
+                              activeTheme.text,
+                            )}
+                          >
+                            {hidePercent
+                              ? '••%'
+                              : formatPercentBR(selectedGroup.percent)}
                           </span>
                         )}
                       </div>
@@ -963,12 +1069,16 @@ export function ReportDetailPage() {
               {viewMode === 'evolution' && (
                 <div>
                   {seriesData.length === 0 ? (
-                    <div className="flex h-80 flex-col items-center justify-center gap-2 text-slate-400">
-                      <TrendingUp className="h-10 w-10 opacity-40" />
-                      <p className="text-sm font-medium">
-                        Sem série temporal disponível para este filtro
-                      </p>
-                    </div>
+                    <EmptyState
+                      domain={activeDomain}
+                      icon={<TrendingUp className="h-6 w-6" />}
+                      title="Sem série temporal"
+                      description="Não há dados suficientes para exibir a evolução temporal neste filtro."
+                      actionLabel="Ajustar filtros"
+                      onAction={() =>
+                        navigate('/reports', { state: { filter: activeFilter } })
+                      }
+                    />
                   ) : activeFilter.report_type === 'cashflow' ||
                     activeFilter.report_type === 'all' ? (
                     <div className="h-[420px] w-full">
@@ -989,11 +1099,15 @@ export function ReportDetailPage() {
                             tickLine={false}
                           />
                           <YAxis
-                            tickFormatter={formatCompactReais}
+                            tickFormatter={(val: number) =>
+                              privacyMode
+                                ? formatMoneyMasked(Math.round(val * 100), true)
+                                : formatCompactReais(val)
+                            }
                             tick={{ fontSize: 11, fill: '#94A3B8' }}
                             axisLine={false}
                             tickLine={false}
-                            width={56}
+                            width={privacyMode ? 62 : 56}
                           />
                           <Tooltip
                             content={({ active, payload }) => {
@@ -1004,14 +1118,14 @@ export function ReportDetailPage() {
                                   <p className="mb-1 font-semibold text-slate-900 dark:text-slate-100">
                                     {pt.period}
                                   </p>
-                                  <p className="text-emerald-600 dark:text-emerald-400">
-                                    Receitas: {formatCentsToBRL(pt.income_cents)}
+                                  <p className="text-emerald-600 tabular-nums dark:text-emerald-400">
+                                    Receitas: {formatMoneyMasked(pt.income_cents, privacyMode)}
                                   </p>
-                                  <p className="text-red-600 dark:text-red-400">
-                                    Despesas: {formatCentsToBRL(pt.expense_cents)}
+                                  <p className="text-red-600 tabular-nums dark:text-red-400">
+                                    Despesas: {formatMoneyMasked(pt.expense_cents, privacyMode)}
                                   </p>
-                                  <p className="mt-1 border-t border-slate-100 pt-1 font-semibold text-blue-600 dark:border-slate-800 dark:text-blue-400">
-                                    Líquido: {formatCentsToBRL(pt.net_cents)}
+                                  <p className="mt-1 border-t border-slate-100 pt-1 font-semibold text-blue-600 tabular-nums dark:border-slate-800 dark:text-blue-400">
+                                    Líquido: {formatMoneyMasked(pt.net_cents, privacyMode)}
                                   </p>
                                 </div>
                               );
@@ -1062,11 +1176,15 @@ export function ReportDetailPage() {
                             tickLine={false}
                           />
                           <YAxis
-                            tickFormatter={formatCompactReais}
+                            tickFormatter={(val: number) =>
+                              privacyMode
+                                ? formatMoneyMasked(Math.round(val * 100), true)
+                                : formatCompactReais(val)
+                            }
                             tick={{ fontSize: 11, fill: '#94A3B8' }}
                             axisLine={false}
                             tickLine={false}
-                            width={56}
+                            width={privacyMode ? 62 : 56}
                           />
                           <Tooltip
                             content={({ active, payload }) => {
@@ -1081,8 +1199,8 @@ export function ReportDetailPage() {
                                   <p className="font-semibold text-slate-900 dark:text-slate-100">
                                     {pt.period}
                                   </p>
-                                  <p className="mt-0.5 font-medium text-slate-700 dark:text-slate-200">
-                                    {formatCentsToBRL(cents)}
+                                  <p className="mt-0.5 font-medium tabular-nums text-slate-700 dark:text-slate-200">
+                                    {formatMoneyMasked(cents, privacyMode)}
                                   </p>
                                 </div>
                               );
@@ -1127,12 +1245,16 @@ export function ReportDetailPage() {
                   </div>
 
                   {displayedTransactions.length === 0 ? (
-                    <div className="flex h-64 flex-col items-center justify-center gap-2 text-slate-400">
-                      <List className="h-9 w-9 opacity-40" />
-                      <p className="text-sm font-medium">
-                        Nenhum lançamento encontrado neste filtro
-                      </p>
-                    </div>
+                    <EmptyState
+                      domain={activeDomain}
+                      icon={<List className="h-6 w-6" />}
+                      title="Nenhum lançamento encontrado"
+                      description="Nenhum lançamento corresponde aos filtros aplicados nesta consulta."
+                      actionLabel="Ajustar filtros"
+                      onAction={() =>
+                        navigate('/reports', { state: { filter: activeFilter } })
+                      }
+                    />
                   ) : (
                     <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
                       <table className="w-full text-left text-sm">
@@ -1240,18 +1362,24 @@ export function ReportDetailPage() {
                                     </span>
                                   )}
                                 </td>
-                                <td
-                                  className={cn(
-                                    'whitespace-nowrap px-3.5 py-2.5 text-right font-semibold',
-                                    isIncome
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : isExpense
-                                        ? 'text-red-600 dark:text-red-400'
-                                        : 'text-slate-700 dark:text-slate-200',
-                                  )}
-                                >
-                                  {isExpense ? '-' : isIncome ? '+' : ''}
-                                  {formatCentsToBRL(tx.amount_cents)}
+                                <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
+                                  <MoneyValue
+                                    cents={
+                                      isExpense
+                                        ? -Math.abs(tx.amount_cents)
+                                        : tx.amount_cents
+                                    }
+                                    signed={isIncome}
+                                    showNegativeSign={isExpense}
+                                    size="sm"
+                                    tone={
+                                      isIncome
+                                        ? 'income'
+                                        : isExpense
+                                          ? 'expense'
+                                          : 'default'
+                                    }
+                                  />
                                 </td>
                               </tr>
                             );
