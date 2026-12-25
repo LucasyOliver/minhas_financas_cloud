@@ -21,6 +21,15 @@ export default defineConfig({
           if (normalizedId.includes('/src/pages/Reports/')) {
             return 'reports-page';
           }
+          if (normalizedId.includes('/src/pages/Settings/')) {
+            return 'settings-page';
+          }
+          if (normalizedId.includes('/src/pages/Cards/')) {
+            return 'cards-page';
+          }
+          if (normalizedId.includes('/src/pages/Transactions/')) {
+            return 'transactions-page';
+          }
           if (!normalizedId.includes('node_modules')) {
             return undefined;
           }

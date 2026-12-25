@@ -1,9 +1,19 @@
 import * as React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Archive,
+  ArchiveRestore,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
+import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,6 +21,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Label, Switch } from '@/components/ui/form-controls';
 import { Input } from '@/components/ui/input';
 import {
+  useArchiveTag,
   useCreateTag,
   useDeleteTag,
   useTags,
@@ -38,6 +49,7 @@ const TAG_COLORS = [
 export function TagsPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { searchQuery, setSearchQuery } = useAppState();
   const [showArchived, setShowArchived] = React.useState(false);
 
@@ -66,6 +78,7 @@ export function TagsPage() {
   const { data: tags = [], isLoading, isError, error, refetch } = useTags(showArchived);
   const createMutation = useCreateTag();
   const updateMutation = useUpdateTag();
+  const archiveMutation = useArchiveTag();
   const deleteMutation = useDeleteTag();
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -120,6 +133,29 @@ export function TagsPage() {
       } else {
         setFormError('Não foi possível salvar a tag. Tente novamente.');
       }
+    }
+  };
+
+  const handleToggleArchive = async (tag: TagOut) => {
+    setActionError(null);
+    const nextArchived = !tag.is_archived;
+    try {
+      await archiveMutation.mutateAsync({
+        id: tag.id,
+        isArchived: nextArchived,
+      });
+      toast.success(
+        nextArchived
+          ? `Tag "${tag.name}" arquivada.`
+          : `Tag "${tag.name}" restaurada.`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível alterar o status da tag.';
+      setActionError(msg);
+      toast.error('Erro ao atualizar tag', msg);
     }
   };
 
@@ -313,6 +349,25 @@ export function TagsPage() {
                   aria-label={`Editar ${tag.name}`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => void handleToggleArchive(tag)}
+                  disabled={archiveMutation.isPending}
+                  title={tag.is_archived ? 'Restaurar tag' : 'Arquivar tag'}
+                  aria-label={
+                    tag.is_archived
+                      ? `Restaurar ${tag.name}`
+                      : `Arquivar ${tag.name}`
+                  }
+                >
+                  {tag.is_archived ? (
+                    <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  )}
                 </Button>
                 <Button
                   type="button"

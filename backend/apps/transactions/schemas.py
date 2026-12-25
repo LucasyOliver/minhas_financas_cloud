@@ -134,3 +134,20 @@ class BatchEffectiveIn(Schema):
     transaction_ids: list[int]
     is_effective: bool
     date_effective: date | None = None
+
+
+class TransactionBatchUpdateIn(Schema):
+    transaction_ids: list[int] = Field(..., min_length=1)
+    category_id: int | None = None
+    clear_category: bool = False
+    add_tag_ids: list[int] | None = None
+    ignore_in_totals: bool | None = None
+
+
+class TransactionBatchDeleteIn(Schema):
+    transaction_ids: list[int] = Field(..., min_length=1)
+
+
+class TransactionBatchResultOut(Schema):
+    affected_count: int
+    transaction_ids: list[int]

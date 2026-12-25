@@ -4,13 +4,14 @@ from datetime import date
 
 from core.exceptions import DomainError
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from apps.accounts.models import Account
 from apps.accounts.schemas import (
     AccountIn,
     AccountPatchIn,
+    AccountReorderIn,
     AccountsListOut,
     AccountsTotalsOut,
     AccountSummaryOut,
@@ -550,6 +551,7 @@ def build_account_summary(
         include_in_balance=account.include_in_balance,
         is_default=account.is_default,
         is_archived=account.is_archived,
+        display_order=account.display_order,
         opening_balance_cents=metrics.opening_balance_cents,
         income_cents=metrics.income_cents,
         expense_cents=metrics.expense_cents,
@@ -580,7 +582,7 @@ def list_accounts(
                 Q(name__icontains=term) | Q(institution__icontains=term)
             )
 
-    accounts = list(qs.order_by('-is_default', 'name'))
+    accounts = list(qs.order_by('display_order', '-is_default', 'name'))
     metrics_by_account = (
         _fetch_account_metrics(
             profile_id=profile_id,
@@ -713,6 +715,14 @@ def create_account(
     if payload.is_default:
         _clear_other_defaults(profile_id=profile_id)
 
+    max_order = (
+        Account.objects.filter(profile_id=profile_id).aggregate(
+            max_order=Max('display_order')
+        )['max_order']
+        or 0
+    )
+    next_display_order = max_order + 1 if max_order > 0 else 0
+
     account = Account.objects.create(
         profile_id=profile_id,
         name=name,
@@ -724,6 +734,7 @@ def create_account(
         include_in_balance=payload.include_in_balance,
         is_default=payload.is_default,
         is_archived=False,
+        display_order=next_display_order,
     )
     return build_account_summary(
         account,
@@ -833,3 +844,63 @@ def toggle_archive_account(
         account.is_default = False
     account.save(update_fields=['is_archived', 'is_default', 'updated_at'])
     return build_account_summary(account)
+
+
+@transaction.atomic
+def reorder_accounts(
+    profile_id: int,
+    payload: AccountReorderIn,
+    year: int | None = None,
+    month: int | None = None,
+    include_archived: bool = False,
+) -> list[AccountSummaryOut]:
+    account_ids = list(payload.account_ids)
+    if not account_ids:
+        raise DomainError(
+            detail='Informe ao menos uma conta para reordenar.',
+            code='EMPTY_ACCOUNT_IDS',
+            status_code=400,
+        )
+    if len(set(account_ids)) != len(account_ids):
+        raise DomainError(
+            detail='A lista de contas contém IDs duplicados.',
+            code='DUPLICATE_ACCOUNT_IDS',
+            status_code=400,
+        )
+
+    profile_accounts = list(
+        Account.objects.filter(profile_id=profile_id).order_by(
+            'display_order',
+            '-is_default',
+            'name',
+            'id',
+        )
+    )
+    by_id = {acc.id: acc for acc in profile_accounts}
+    missing_ids = [aid for aid in account_ids if aid not in by_id]
+    if missing_ids:
+        raise DomainError(
+            detail='Uma ou mais contas não foram encontradas neste perfil.',
+            code='ACCOUNT_NOT_FOUND',
+            status_code=404,
+        )
+
+    requested_set = set(account_ids)
+    ordered_accounts = [by_id[aid] for aid in account_ids] + [
+        acc for acc in profile_accounts if acc.id not in requested_set
+    ]
+    now = timezone.now()
+    for idx, acc in enumerate(ordered_accounts, start=1):
+        acc.display_order = idx
+        acc.updated_at = now
+
+    Account.objects.bulk_update(
+        ordered_accounts,
+        ['display_order', 'updated_at'],
+    )
+    return list_accounts(
+        profile_id=profile_id,
+        year=year,
+        month=month,
+        include_archived=include_archived,
+    ).items

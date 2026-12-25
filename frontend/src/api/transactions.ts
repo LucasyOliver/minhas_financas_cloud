@@ -4,6 +4,9 @@ import type {
   BatchEffectiveIn,
   RecurrenceScope,
   ToggleEffectiveIn,
+  TransactionBatchDeleteIn,
+  TransactionBatchResultOut,
+  TransactionBatchUpdateIn,
   TransactionCreateIn,
   TransactionListOut,
   TransactionOut,
@@ -95,6 +98,18 @@ export const transactionsApi = {
 
   batchEffective: (payload: BatchEffectiveIn) =>
     apiRequest<unknown>('/transactions/batch-effective', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  batchUpdate: (payload: TransactionBatchUpdateIn) =>
+    apiRequest<TransactionBatchResultOut>('/transactions/batch-update', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  batchDelete: (payload: TransactionBatchDeleteIn) =>
+    apiRequest<TransactionBatchResultOut>('/transactions/batch-delete', {
       method: 'POST',
       body: payload,
     }),

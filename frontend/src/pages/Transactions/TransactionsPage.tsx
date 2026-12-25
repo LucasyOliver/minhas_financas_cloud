@@ -9,9 +9,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   CreditCard,
   DollarSign,
   Filter,
+  FolderInput,
   MinusCircle,
   Paperclip,
   Pencil,
@@ -20,6 +22,7 @@ import {
   Receipt,
   Repeat,
   RotateCcw,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,16 +31,20 @@ import { transactionsApi } from '@/api/transactions';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { MoneyValue } from '@/components/shared/MoneyValue';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
+import { useToast } from '@/components/shared/ToastProvider';
 import { RecurrenceScopeDialog } from '@/components/transactions/RecurrenceScopeDialog';
 import { TransactionDrawer } from '@/components/transactions/TransactionDrawer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, SubCard } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/form-controls';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useCategories, useTags } from '@/hooks/useCategories';
 import {
+  useBatchDeleteTransactions,
   useBatchTransactionEffective,
+  useBatchUpdateTransactions,
   useDeleteTransaction,
   useToggleTransactionEffective,
   useTransactions,
@@ -99,8 +106,15 @@ function isValidTxType(value: string | null): value is TxType {
 export function TransactionsPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { activeProfileId, year, month, searchQuery, setSearchQuery } =
-    useAppState();
+  const { toast } = useToast();
+  const {
+    activeProfileId,
+    year,
+    month,
+    searchQuery,
+    setSearchQuery,
+    openTransactionDrawer,
+  } = useAppState();
 
   // Filter state
   const [typeFilter, setTypeFilter] = React.useState<TxType | ''>('');
@@ -131,6 +145,15 @@ export function TransactionsPage() {
   const [togglingId, setTogglingId] = React.useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [batchCategoryOpen, setBatchCategoryOpen] = React.useState(false);
+  const [batchCategoryValue, setBatchCategoryValue] = React.useState<string>('');
+  const [batchCategoryError, setBatchCategoryError] = React.useState<string | null>(
+    null,
+  );
+  const [batchDeleteOpen, setBatchDeleteOpen] = React.useState(false);
+  const [batchDeleteError, setBatchDeleteError] = React.useState<string | null>(
+    null,
+  );
 
   // URL search params & navigation state integration (?account_id=, ?new=1, ?type=, ?category_id=)
   React.useEffect(() => {
@@ -272,6 +295,8 @@ export function TransactionsPage() {
 
   const toggleEffectiveMutation = useToggleTransactionEffective();
   const batchEffectiveMutation = useBatchTransactionEffective();
+  const batchUpdateMutation = useBatchUpdateTransactions();
+  const batchDeleteMutation = useBatchDeleteTransactions();
   const deleteMutation = useDeleteTransaction();
 
   const items = data?.items ?? [];
@@ -356,12 +381,91 @@ export function TransactionsPage() {
         date_effective: isEffective ? getTodayISO() : null,
       });
       setSelectedIds(new Set());
+      toast.success(
+        isEffective
+          ? 'Lançamentos efetivados com sucesso.'
+          : 'Lançamentos marcados como pendentes.',
+      );
     } catch (err) {
-      if (err instanceof ApiError) {
-        setActionError(err.message);
-      } else {
-        setActionError('Não foi possível atualizar os lançamentos selecionados.');
-      }
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível atualizar os lançamentos selecionados.';
+      setActionError(msg);
+      toast.error('Erro na ação em lote', msg);
+    }
+  };
+
+  const handleOpenBatchCategory = () => {
+    setBatchCategoryError(null);
+    setBatchCategoryValue('');
+    setBatchCategoryOpen(true);
+  };
+
+  const handleSubmitBatchCategory = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (selectedIds.size === 0) return;
+    if (!batchCategoryValue) {
+      setBatchCategoryError('Selecione uma categoria ou escolha remover a categoria.');
+      return;
+    }
+
+    setBatchCategoryError(null);
+    setActionError(null);
+    const ids = Array.from(selectedIds);
+    const isClear = batchCategoryValue === '__clear__';
+
+    try {
+      const result = await batchUpdateMutation.mutateAsync(
+        isClear
+          ? { transaction_ids: ids, clear_category: true }
+          : {
+              transaction_ids: ids,
+              category_id: Number.parseInt(batchCategoryValue, 10),
+            },
+      );
+      setBatchCategoryOpen(false);
+      setSelectedIds(new Set());
+      toast.success(
+        isClear
+          ? `Categoria removida de ${result.affected_count} ${result.affected_count === 1 ? 'lançamento' : 'lançamentos'}.`
+          : `Categoria atualizada em ${result.affected_count} ${result.affected_count === 1 ? 'lançamento' : 'lançamentos'}.`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível alterar a categoria dos lançamentos selecionados.';
+      setBatchCategoryError(msg);
+      toast.error('Não foi possível alterar a categoria', msg);
+    }
+  };
+
+  const handleOpenBatchDelete = () => {
+    setBatchDeleteError(null);
+    setBatchDeleteOpen(true);
+  };
+
+  const handleConfirmBatchDelete = async () => {
+    if (selectedIds.size === 0) return;
+    setBatchDeleteError(null);
+    setActionError(null);
+    try {
+      const result = await batchDeleteMutation.mutateAsync({
+        transaction_ids: Array.from(selectedIds),
+      });
+      setBatchDeleteOpen(false);
+      setSelectedIds(new Set());
+      toast.success(
+        `${result.affected_count} ${result.affected_count === 1 ? 'lançamento excluído' : 'lançamentos excluídos'} com sucesso.`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível excluir os lançamentos selecionados.';
+      setBatchDeleteError(msg);
+      toast.error('Não foi possível excluir selecionados', msg);
     }
   };
 
@@ -420,6 +524,17 @@ export function TransactionsPage() {
     deletingTx !== null &&
     (deletingTx.recurrence_type === 'fixed' ||
       deletingTx.recurrence_type === 'installment');
+
+  const selectedItems = React.useMemo(
+    () => items.filter((tx) => selectedIds.has(tx.id)),
+    [items, selectedIds],
+  );
+  const selectedHasTransferOrPayment = selectedItems.some(
+    (tx) => tx.type === 'transfer' || tx.type === 'invoice_payment',
+  );
+  const selectedHasMixedTypes =
+    selectedItems.some((tx) => tx.type === 'expense') &&
+    selectedItems.some((tx) => tx.type === 'income');
 
   const activeDomain: DomainKey =
     typeFilter === 'expense'
@@ -506,6 +621,26 @@ export function TransactionsPage() {
             >
               <Clock className="h-3.5 w-3.5" />
               Desefetivar selecionados
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={batchUpdateMutation.isPending}
+              onClick={handleOpenBatchCategory}
+            >
+              <FolderInput className="h-3.5 w-3.5" />
+              Alterar categoria
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={batchDeleteMutation.isPending}
+              onClick={handleOpenBatchDelete}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir selecionados
             </Button>
             <Button
               type="button"
@@ -796,7 +931,7 @@ export function TransactionsPage() {
                     <th className="w-36 px-3 py-3 text-right font-medium">
                       Valor
                     </th>
-                    <th className="w-24 py-3 pl-2 pr-4 text-right font-medium">
+                    <th className="w-32 py-3 pl-2 pr-4 text-right font-medium">
                       Ações
                     </th>
                   </tr>
@@ -1002,6 +1137,16 @@ export function TransactionsPage() {
                                 </Badge>
                               )}
 
+                              {tx.notes && tx.notes.trim() !== '' && (
+                                <span
+                                  title={tx.notes}
+                                  aria-label={`Observações: ${tx.notes}`}
+                                  className="inline-flex items-center rounded p-0.5 text-amber-500 transition-colors hover:bg-amber-50 hover:text-amber-600 dark:text-amber-400 dark:hover:bg-amber-950/40 cursor-help"
+                                >
+                                  <StickyNote className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+
                               {tx.has_attachment && (
                                 <a
                                   href={transactionsApi.getAttachmentUrl(
@@ -1139,6 +1284,21 @@ export function TransactionsPage() {
                           {/* Ações */}
                           <td className="py-3 pl-2 pr-4 text-right">
                             <div className="inline-flex items-center justify-end gap-1">
+                              {tx.type !== 'invoice_payment' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => {
+                                    setDrawerOpen(false);
+                                    openTransactionDrawer({ duplicateFrom: tx });
+                                  }}
+                                  title="Duplicar lançamento"
+                                  aria-label={`Duplicar ${tx.description}`}
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -1385,6 +1545,171 @@ export function TransactionsPage() {
           onConfirm={(scope) => void handleConfirmDelete(scope)}
         />
       )}
+
+      {/* Modal de alteração de categoria em lote */}
+      <Dialog
+        open={batchCategoryOpen}
+        onOpenChange={setBatchCategoryOpen}
+        title="Alterar categoria em lote"
+        description={`Aplicar nova categoria para ${selectedIds.size} ${selectedIds.size === 1 ? 'lançamento selecionado' : 'lançamentos selecionados'}.`}
+        className="max-w-md"
+      >
+        <form onSubmit={handleSubmitBatchCategory} className="space-y-4">
+          {batchCategoryError && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{batchCategoryError}</span>
+            </div>
+          )}
+
+          {(selectedHasTransferOrPayment || selectedHasMixedTypes) && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              {selectedHasTransferOrPayment
+                ? 'A seleção inclui transferências ou pagamentos de fatura, que não aceitam categoria.'
+                : 'A seleção mistura despesas e receitas; escolha uma categoria compatível ou selecione lançamentos do mesmo tipo.'}
+            </div>
+          )}
+
+          <div>
+            <Label htmlFor="batch-category-select" className="mb-1.5">
+              Nova categoria
+            </Label>
+            <select
+              id="batch-category-select"
+              value={batchCategoryValue}
+              onChange={(e) => setBatchCategoryValue(e.target.value)}
+              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+            >
+              <option
+                value=""
+                className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+              >
+                Selecione uma categoria...
+              </option>
+              <option
+                value="__clear__"
+                className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+              >
+                Sem categoria (limpar categoria)
+              </option>
+              {expenseCategories.length > 0 && (
+                <optgroup label="Despesas">
+                  {expenseCategories.flatMap((cat) => [
+                    <option
+                      key={`batch-exp-${cat.id}`}
+                      value={String(cat.id)}
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {cat.name}
+                    </option>,
+                    ...cat.subcategories
+                      .filter((sub) => !sub.is_archived)
+                      .map((sub) => (
+                        <option
+                          key={`batch-exp-sub-${sub.id}`}
+                          value={String(sub.id)}
+                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          ↳ {sub.name}
+                        </option>
+                      )),
+                  ])}
+                </optgroup>
+              )}
+              {incomeCategories.length > 0 && (
+                <optgroup label="Receitas">
+                  {incomeCategories.flatMap((cat) => [
+                    <option
+                      key={`batch-inc-${cat.id}`}
+                      value={String(cat.id)}
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {cat.name}
+                    </option>,
+                    ...cat.subcategories
+                      .filter((sub) => !sub.is_archived)
+                      .map((sub) => (
+                        <option
+                          key={`batch-inc-sub-${sub.id}`}
+                          value={String(sub.id)}
+                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          ↳ {sub.name}
+                        </option>
+                      )),
+                  ])}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBatchCategoryOpen(false)}
+              disabled={batchUpdateMutation.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              disabled={batchUpdateMutation.isPending || !batchCategoryValue}
+            >
+              {batchUpdateMutation.isPending ? 'Aplicando...' : 'Aplicar categoria'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Modal de confirmação de exclusão em lote */}
+      <Dialog
+        open={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        title={`Excluir ${selectedIds.size} ${selectedIds.size === 1 ? 'lançamento' : 'lançamentos'}?`}
+        description="Esta ação remove os lançamentos selecionados atomicamente e recalcula saldos e faturas em aberto."
+        className="max-w-md"
+      >
+        <div className="space-y-4">
+          {batchDeleteError && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{batchDeleteError}</span>
+            </div>
+          )}
+
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Deseja confirmar a exclusão de{' '}
+            <strong className="font-semibold text-slate-900 dark:text-slate-100">
+              {selectedIds.size}{' '}
+              {selectedIds.size === 1 ? 'lançamento' : 'lançamentos'}
+            </strong>
+            ? Lançamentos em faturas fechadas/pagas ou pagamentos de fatura são
+            protegidos contra exclusão em lote.
+          </p>
+
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBatchDeleteOpen(false)}
+              disabled={batchDeleteMutation.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={batchDeleteMutation.isPending}
+              onClick={() => void handleConfirmBatchDelete()}
+            >
+              {batchDeleteMutation.isPending
+                ? 'Excluindo...'
+                : `Excluir ${selectedIds.size}`}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       {/* Modal de confirmação ao excluir lançamento variável */}
       {!isDeletingRecurring && deletingTx && (

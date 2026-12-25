@@ -35,6 +35,9 @@ from apps.transactions.schemas import (
     RecurrenceScope,
     RecurrenceTypeLiteral,
     ToggleEffectiveIn,
+    TransactionBatchDeleteIn,
+    TransactionBatchResultOut,
+    TransactionBatchUpdateIn,
     TransactionCreateIn,
     TransactionListOut,
     TransactionListSummaryOut,
@@ -1595,6 +1598,265 @@ def batch_effective(
     )
     by_id = {tx.id: tx for tx in txs}
     return [_serialize_transaction(by_id[tx_id]) for tx_id in unique_ids]
+
+
+@transaction.atomic
+def batch_update_transactions(
+    profile_id: int,
+    payload: TransactionBatchUpdateIn,
+) -> TransactionBatchResultOut:
+    unique_ids = list(dict.fromkeys(payload.transaction_ids))
+    if not unique_ids:
+        raise DomainError(
+            detail='Informe ao menos um lançamento para atualização em lote.',
+            code='EMPTY_TRANSACTION_IDS',
+            status_code=400,
+        )
+
+    if payload.clear_category and payload.category_id is not None:
+        raise DomainError(
+            detail='Informe category_id ou clear_category, não ambos.',
+            code='CONFLICTING_CATEGORY_UPDATE',
+            status_code=400,
+        )
+
+    txs = list(
+        Transaction.objects.filter(
+            profile_id=profile_id,
+            id__in=unique_ids,
+        ).select_related('invoice', 'recurrence_rule')
+    )
+    if len(txs) != len(unique_ids):
+        raise DomainError(
+            detail=(
+                'Um ou mais lançamentos não foram encontrados neste perfil.'
+            ),
+            code='TRANSACTION_NOT_FOUND',
+            status_code=404,
+        )
+
+    for tx in txs:
+        if tx.type == TransactionType.INVOICE_PAYMENT:
+            raise DomainError(
+                detail=(
+                    'Pagamentos de fatura não podem ser alterados em lote. '
+                    'Gerencie o pagamento diretamente na fatura do cartão.'
+                ),
+                code='INVOICE_PAYMENT_LOCKED',
+                status_code=409,
+            )
+        if (
+            tx.invoice_id is not None
+            and tx.invoice is not None
+            and tx.invoice.status in ('closed', 'paid')
+        ):
+            raise DomainError(
+                detail=(
+                    'Não é possível alterar lançamentos pertencentes a uma '
+                    'fatura fechada ou paga. Reabra a fatura antes de editar.'
+                ),
+                code='INVOICE_LOCKED',
+                status_code=409,
+            )
+
+    target_category: Category | None = None
+    if payload.category_id is not None:
+        target_category = Category.objects.filter(
+            pk=payload.category_id,
+            profile_id=profile_id,
+        ).first()
+        if target_category is None:
+            raise DomainError(
+                detail='Categoria não encontrada neste perfil.',
+                code='CATEGORY_NOT_FOUND',
+                status_code=404,
+            )
+        if target_category.is_archived:
+            raise DomainError(
+                detail='Não é possível atribuir uma categoria arquivada.',
+                code='CATEGORY_ARCHIVED',
+                status_code=400,
+            )
+        for tx in txs:
+            if tx.type == TransactionType.TRANSFER:
+                raise DomainError(
+                    detail=(
+                        'Transferências não podem receber categoria de '
+                        'receita ou despesa.'
+                    ),
+                    code='CATEGORY_NOT_ALLOWED_ON_TRANSFER',
+                    status_code=400,
+                )
+            if tx.type != target_category.type:
+                raise DomainError(
+                    detail=(
+                        'A categoria selecionada não é compatível com o tipo '
+                        'de um ou mais lançamentos selecionados.'
+                    ),
+                    code='CATEGORY_TYPE_MISMATCH',
+                    status_code=400,
+                )
+
+    validated_tag_ids = (
+        _validate_tags(profile_id, payload.add_tag_ids)
+        if payload.add_tag_ids
+        else []
+    )
+
+    update_fields: list[str] = []
+    if target_category is not None:
+        for tx in txs:
+            tx.category_id = target_category.id
+        update_fields.append('category_id')
+    elif payload.clear_category:
+        for tx in txs:
+            tx.category_id = None
+        update_fields.append('category_id')
+
+    if payload.ignore_in_totals is not None:
+        flag = bool(payload.ignore_in_totals)
+        for tx in txs:
+            tx.ignore_in_totals = flag
+        update_fields.append('ignore_in_totals')
+
+    now = timezone.now()
+    if update_fields:
+        for tx in txs:
+            if tx.recurrence_rule_id is not None:
+                tx.is_recurrence_override = True
+            tx.updated_at = now
+        update_fields.extend(['is_recurrence_override', 'updated_at'])
+        Transaction.objects.bulk_update(txs, update_fields)
+    elif validated_tag_ids:
+        Transaction.objects.filter(
+            profile_id=profile_id,
+            id__in=unique_ids,
+        ).update(updated_at=now)
+
+    if validated_tag_ids:
+        links = [
+            TransactionTag(transaction_id=tx.id, tag_id=tag_id)
+            for tx in txs
+            for tag_id in validated_tag_ids
+        ]
+        TransactionTag.objects.bulk_create(links, ignore_conflicts=True)
+
+    return TransactionBatchResultOut(
+        affected_count=len(unique_ids),
+        transaction_ids=unique_ids,
+    )
+
+
+def batch_delete_transactions(
+    profile_id: int,
+    payload: TransactionBatchDeleteIn,
+) -> TransactionBatchResultOut:
+    unique_ids = list(dict.fromkeys(payload.transaction_ids))
+    if not unique_ids:
+        raise DomainError(
+            detail='Informe ao menos um lançamento para exclusão em lote.',
+            code='EMPTY_TRANSACTION_IDS',
+            status_code=400,
+        )
+
+    attachment_paths: list[str] = []
+
+    with transaction.atomic():
+        txs = list(
+            Transaction.objects.filter(
+                profile_id=profile_id,
+                id__in=unique_ids,
+            ).select_related('invoice', 'recurrence_rule')
+        )
+        if len(txs) != len(unique_ids):
+            raise DomainError(
+                detail=(
+                    'Um ou mais lançamentos não foram encontrados neste '
+                    'perfil.'
+                ),
+                code='TRANSACTION_NOT_FOUND',
+                status_code=404,
+            )
+
+        from apps.cards.models import InvoicePayment
+
+        linked_payment_tx_ids = set(
+            InvoicePayment.objects.filter(
+                transaction_id__in=unique_ids,
+            ).values_list('transaction_id', flat=True)
+        )
+
+        for tx in txs:
+            if (
+                tx.type == TransactionType.INVOICE_PAYMENT
+                or tx.id in linked_payment_tx_ids
+            ):
+                raise DomainError(
+                    detail=(
+                        'Um ou mais lançamentos selecionados são pagamentos '
+                        'de fatura. Reabra ou estorne o pagamento '
+                        'diretamente na fatura do cartão.'
+                    ),
+                    code='INVOICE_PAYMENT_LOCKED',
+                    status_code=409,
+                )
+            if (
+                tx.invoice_id is not None
+                and tx.invoice is not None
+                and tx.invoice.status in ('closed', 'paid')
+            ):
+                raise DomainError(
+                    detail=(
+                        'Não é possível excluir lançamentos pertencentes a '
+                        'uma fatura fechada ou paga. Reabra a fatura antes '
+                        'de excluir.'
+                    ),
+                    code='INVOICE_LOCKED',
+                    status_code=409,
+                )
+
+        touched_invoice_ids: set[int] = set()
+        exceptions_to_create: list[RecurrenceException] = []
+
+        for tx in txs:
+            if tx.invoice_id is not None:
+                touched_invoice_ids.add(tx.invoice_id)
+            if tx.attachment_path:
+                attachment_paths.append(tx.attachment_path)
+            if (
+                tx.recurrence_rule_id is not None
+                and tx.recurrence_rule is not None
+                and tx.recurrence_rule.kind == RecurrenceKind.FIXED
+                and tx.occurrence_date is not None
+            ):
+                exceptions_to_create.append(
+                    RecurrenceException(
+                        recurrence_rule_id=tx.recurrence_rule_id,
+                        occurrence_date=tx.occurrence_date,
+                        reason='deleted_occurrence',
+                    )
+                )
+
+        if exceptions_to_create:
+            RecurrenceException.objects.bulk_create(
+                exceptions_to_create,
+                ignore_conflicts=True,
+            )
+
+        Transaction.objects.filter(
+            profile_id=profile_id,
+            id__in=unique_ids,
+        ).delete()
+
+        _recompute_invoices(touched_invoice_ids)
+
+    for rel_path in attachment_paths:
+        delete_attachment_file(rel_path)
+
+    return TransactionBatchResultOut(
+        affected_count=len(unique_ids),
+        transaction_ids=unique_ids,
+    )
 
 
 def _resolve_date_bounds(

@@ -5,6 +5,7 @@ from apps.accounts import services
 from apps.accounts.schemas import (
     AccountIn,
     AccountPatchIn,
+    AccountReorderIn,
     AccountsListOut,
     AccountSummaryOut,
     AdjustBalanceIn,
@@ -44,6 +45,26 @@ def create_account(
         payload=payload,
     )
     return Status(201, account)
+
+
+@router.patch('/reorder', response=list[AccountSummaryOut])
+def reorder_accounts(
+    request,
+    payload: AccountReorderIn,
+    year: int | None = None,
+    month: int | None = None,
+    include_archived: bool = False,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    reordered = services.reorder_accounts(
+        profile_id=resolved_profile_id,
+        payload=payload,
+        year=year,
+        month=month,
+        include_archived=include_archived,
+    )
+    return Status(200, reordered)
 
 
 @router.get('/{account_id}', response=AccountSummaryOut)

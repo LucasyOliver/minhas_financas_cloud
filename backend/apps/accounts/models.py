@@ -28,12 +28,13 @@ class Account(models.Model):
     include_in_balance = models.BooleanField(default=True)
     is_default = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
+    display_order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'accounts'
-        ordering = ['-is_default', 'name']
+        ordering = ['display_order', '-is_default', 'name']
         verbose_name = 'Conta'
         verbose_name_plural = 'Contas'
         constraints = [

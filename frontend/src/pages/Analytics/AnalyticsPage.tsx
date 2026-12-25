@@ -212,12 +212,22 @@ export function AnalyticsPage() {
     () => parseAnalyticsTabParam(searchParams.get('tab')),
     [searchParams],
   );
+  const urlCategoryId = React.useMemo<number | null>(() => {
+    const raw =
+      searchParams.get('categoryId') ?? searchParams.get('category_id');
+    if (!raw || !/^\d+$/.test(raw)) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [searchParams]);
+
   const handleSelectTab = React.useCallback(
     (nextTab: AnalyticsPageTab) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
           next.set('tab', nextTab === 'expense' ? 'expenses' : nextTab);
+          next.delete('categoryId');
+          next.delete('category_id');
           return next;
         },
         { replace: true },
@@ -228,9 +238,39 @@ export function AnalyticsPage() {
 
   const [dateReference, setDateReference] = React.useState<DateReference>('due');
   const [includePending, setIncludePending] = React.useState<boolean>(true);
-  const [selectedCategoryId, setSelectedCategoryId] = React.useState<number | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = React.useState<number | null>(() =>
+    activeTab === 'other' || activeTab === 'projection' ? null : urlCategoryId,
+  );
   const [granularity, setGranularity] = React.useState<EvolutionGranularity>('daily');
   const [showSubcategories, setShowSubcategories] = React.useState<boolean>(false);
+
+  const handleSelectCategory = React.useCallback(
+    (categoryId: number | null) => {
+      setSelectedCategoryId(categoryId);
+      if (urlCategoryId !== null && categoryId !== urlCategoryId) {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('categoryId');
+            next.delete('category_id');
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [setSearchParams, urlCategoryId],
+  );
+
+  React.useEffect(() => {
+    if (
+      urlCategoryId !== null &&
+      activeTab !== 'other' &&
+      activeTab !== 'projection'
+    ) {
+      setSelectedCategoryId(urlCategoryId);
+    }
+  }, [activeTab, urlCategoryId]);
 
   const isProjectionTab = activeTab === 'projection';
 
@@ -262,6 +302,12 @@ export function AnalyticsPage() {
     if (!overview) return;
 
     const validIds = new Set(availableCategories.map((c) => c.category_id));
+    if (urlCategoryId !== null) {
+      if (selectedCategoryId !== urlCategoryId) {
+        setSelectedCategoryId(urlCategoryId);
+      }
+      return;
+    }
     if (selectedCategoryId !== null && validIds.has(selectedCategoryId)) {
       return;
     }
@@ -270,7 +316,7 @@ export function AnalyticsPage() {
       return;
     }
     setSelectedCategoryId(availableCategories[0]?.category_id ?? null);
-  }, [activeTab, availableCategories, overview, selectedCategoryId]);
+  }, [activeTab, availableCategories, overview, selectedCategoryId, urlCategoryId]);
 
   // Reset subcategory view when switching tabs
   React.useEffect(() => {
@@ -732,7 +778,7 @@ export function AnalyticsPage() {
                               const catId = (entry as unknown as { category_id?: number })
                                 ?.category_id;
                               if (typeof catId === 'number') {
-                                setSelectedCategoryId(catId);
+                                handleSelectCategory(catId);
                               }
                             }}
                             className="cursor-pointer"
@@ -793,11 +839,11 @@ export function AnalyticsPage() {
                             key={cat.category_id}
                             role="button"
                             tabIndex={0}
-                            onClick={() => setSelectedCategoryId(cat.category_id)}
+                            onClick={() => handleSelectCategory(cat.category_id)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                setSelectedCategoryId(cat.category_id);
+                                handleSelectCategory(cat.category_id);
                               }
                             }}
                             className={cn(
@@ -929,12 +975,29 @@ export function AnalyticsPage() {
                       value={selectedCategoryId ?? ''}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        setSelectedCategoryId(Number.isNaN(val) ? null : val);
+                        handleSelectCategory(Number.isNaN(val) ? null : val);
                       }}
-                      disabled={availableCategories.length === 0}
+                      disabled={
+                        availableCategories.length === 0 &&
+                        selectedCategoryId === null
+                      }
                       className="h-10 w-full appearance-none rounded-xl border border-slate-200/80 bg-slate-50/70 pl-11 pr-8 text-sm font-medium text-slate-800 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:bg-slate-900 dark:[color-scheme:dark]"
                     >
-                      {availableCategories.length === 0 ? (
+                      {selectedCategoryId !== null &&
+                        !availableCategories.some(
+                          (cat) => cat.category_id === selectedCategoryId,
+                        ) && (
+                          <option
+                            value={selectedCategoryId}
+                            className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            {evolution?.category_name ??
+                              `Categoria #${selectedCategoryId}`}{' '}
+                            — {formatMoneyMasked(evolution?.total_cents ?? 0, privacyMode)}
+                          </option>
+                        )}
+                      {availableCategories.length === 0 &&
+                      selectedCategoryId === null ? (
                         <option
                           value=""
                           className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
@@ -1324,7 +1387,7 @@ export function AnalyticsPage() {
                   items={categoryTreemapData}
                   totalCents={overview.total_cents}
                   selectedCategoryId={selectedCategoryId}
-                  onSelectCategory={setSelectedCategoryId}
+                  onSelectCategory={handleSelectCategory}
                 />
               ) : categoryDonutData.length === 0 ? (
                 <EmptyState
@@ -1360,7 +1423,7 @@ export function AnalyticsPage() {
                             const catId = (entry as unknown as { category_id?: number })
                               ?.category_id;
                             if (typeof catId === 'number') {
-                              setSelectedCategoryId(catId);
+                              handleSelectCategory(catId);
                             }
                           }}
                           className="cursor-pointer"
@@ -1418,7 +1481,7 @@ export function AnalyticsPage() {
                           <button
                             key={cat.category_id}
                             type="button"
-                            onClick={() => setSelectedCategoryId(cat.category_id)}
+                            onClick={() => handleSelectCategory(cat.category_id)}
                             className={cn(
                               'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer',
                               isSelected

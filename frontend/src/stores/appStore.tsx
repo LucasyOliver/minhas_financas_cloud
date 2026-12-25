@@ -2,8 +2,17 @@ import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { getStoredProfileId, setStoredProfileId } from '@/api/client';
+import type { CreateTxType, TransactionOut } from '@/types/transactions';
 
 export type ThemeMode = 'light' | 'dark';
+
+export interface OpenTransactionDrawerOptions {
+  type?: CreateTxType;
+  accountId?: number | null;
+  cardId?: number | null;
+  useCard?: boolean;
+  duplicateFrom?: TransactionOut | null;
+}
 
 interface AppStateContextValue {
   activeProfileId: number | null;
@@ -27,11 +36,15 @@ interface AppStateContextValue {
   quickCreateOpen: boolean;
   setQuickCreateOpen: (open: boolean) => void;
   transactionDrawerOpen: boolean;
-  transactionDrawerType: 'expense' | 'income' | 'transfer';
+  transactionDrawerType: CreateTxType;
+  transactionDrawerAccountId: number | null;
   transactionDrawerCardId: number | null;
   transactionDrawerUseCard: boolean;
+  transactionDrawerDuplicateFrom: TransactionOut | null;
   setTransactionDrawerOpen: (open: boolean) => void;
-  openTransactionDrawer: (type?: 'expense' | 'income' | 'transfer') => void;
+  openTransactionDrawer: (
+    typeOrOptions?: CreateTxType | OpenTransactionDrawerOptions,
+  ) => void;
   openCardExpenseDrawer: (cardId?: number | null) => void;
 }
 
@@ -71,23 +84,56 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [month, setMonth] = React.useState<number>(now.getMonth() + 1);
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [quickCreateOpen, setQuickCreateOpen] = React.useState<boolean>(false);
-  const [transactionDrawerOpen, setTransactionDrawerOpen] = React.useState<boolean>(false);
-  const [transactionDrawerType, setTransactionDrawerType] = React.useState<
-    'expense' | 'income' | 'transfer'
-  >('expense');
+  const [transactionDrawerOpen, setTransactionDrawerOpenState] = React.useState<boolean>(false);
+  const [transactionDrawerType, setTransactionDrawerType] =
+    React.useState<CreateTxType>('expense');
+  const [transactionDrawerAccountId, setTransactionDrawerAccountId] =
+    React.useState<number | null>(null);
   const [transactionDrawerCardId, setTransactionDrawerCardId] = React.useState<number | null>(
     null,
   );
   const [transactionDrawerUseCard, setTransactionDrawerUseCard] =
     React.useState<boolean>(false);
+  const [transactionDrawerDuplicateFrom, setTransactionDrawerDuplicateFrom] =
+    React.useState<TransactionOut | null>(null);
 
-  const openTransactionDrawer = React.useCallback(
-    (type: 'expense' | 'income' | 'transfer' = 'expense') => {
-      setQuickCreateOpen(false);
-      setTransactionDrawerType(type);
+  const setTransactionDrawerOpen = React.useCallback((open: boolean) => {
+    setTransactionDrawerOpenState(open);
+    if (!open) {
+      setTransactionDrawerDuplicateFrom(null);
+      setTransactionDrawerAccountId(null);
       setTransactionDrawerCardId(null);
       setTransactionDrawerUseCard(false);
-      setTransactionDrawerOpen(true);
+    }
+  }, []);
+
+  const openTransactionDrawer = React.useCallback(
+    (typeOrOptions: CreateTxType | OpenTransactionDrawerOptions = 'expense') => {
+      setQuickCreateOpen(false);
+      if (typeof typeOrOptions === 'string') {
+        setTransactionDrawerType(typeOrOptions);
+        setTransactionDrawerAccountId(null);
+        setTransactionDrawerCardId(null);
+        setTransactionDrawerUseCard(false);
+        setTransactionDrawerDuplicateFrom(null);
+      } else {
+        const dup = typeOrOptions.duplicateFrom ?? null;
+        const resolvedType: CreateTxType =
+          typeOrOptions.type ??
+          (dup
+            ? dup.type === 'income'
+              ? 'income'
+              : dup.type === 'transfer'
+                ? 'transfer'
+                : 'expense'
+            : 'expense');
+        setTransactionDrawerType(resolvedType);
+        setTransactionDrawerAccountId(typeOrOptions.accountId ?? null);
+        setTransactionDrawerCardId(typeOrOptions.cardId ?? null);
+        setTransactionDrawerUseCard(Boolean(typeOrOptions.useCard));
+        setTransactionDrawerDuplicateFrom(dup);
+      }
+      setTransactionDrawerOpenState(true);
     },
     [],
   );
@@ -95,9 +141,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const openCardExpenseDrawer = React.useCallback((cardId: number | null = null) => {
     setQuickCreateOpen(false);
     setTransactionDrawerType('expense');
+    setTransactionDrawerAccountId(null);
     setTransactionDrawerCardId(cardId);
     setTransactionDrawerUseCard(true);
-    setTransactionDrawerOpen(true);
+    setTransactionDrawerDuplicateFrom(null);
+    setTransactionDrawerOpenState(true);
   }, []);
 
   const [theme, setTheme] = React.useState<ThemeMode>(() => {
@@ -224,8 +272,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setQuickCreateOpen,
       transactionDrawerOpen,
       transactionDrawerType,
+      transactionDrawerAccountId,
       transactionDrawerCardId,
       transactionDrawerUseCard,
+      transactionDrawerDuplicateFrom,
       setTransactionDrawerOpen,
       openTransactionDrawer,
       openCardExpenseDrawer,
@@ -251,8 +301,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       quickCreateOpen,
       transactionDrawerOpen,
       transactionDrawerType,
+      transactionDrawerAccountId,
       transactionDrawerCardId,
       transactionDrawerUseCard,
+      transactionDrawerDuplicateFrom,
+      setTransactionDrawerOpen,
       openTransactionDrawer,
       openCardExpenseDrawer,
     ],

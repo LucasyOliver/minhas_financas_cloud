@@ -12,6 +12,9 @@ from apps.transactions.schemas import (
     RecurrenceScope,
     RecurrenceTypeLiteral,
     ToggleEffectiveIn,
+    TransactionBatchDeleteIn,
+    TransactionBatchResultOut,
+    TransactionBatchUpdateIn,
     TransactionCreateIn,
     TransactionListOut,
     TransactionOut,
@@ -114,6 +117,32 @@ def batch_effective(
 ):
     resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
     return services.batch_effective(
+        profile_id=resolved_profile_id,
+        payload=payload,
+    )
+
+
+@router.post('/batch-update', response=TransactionBatchResultOut)
+def batch_update(
+    request: HttpRequest,
+    payload: TransactionBatchUpdateIn,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.batch_update_transactions(
+        profile_id=resolved_profile_id,
+        payload=payload,
+    )
+
+
+@router.post('/batch-delete', response=TransactionBatchResultOut)
+def batch_delete(
+    request: HttpRequest,
+    payload: TransactionBatchDeleteIn,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.batch_delete_transactions(
         profile_id=resolved_profile_id,
         payload=payload,
     )

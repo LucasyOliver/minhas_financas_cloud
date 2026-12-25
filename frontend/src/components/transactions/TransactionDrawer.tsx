@@ -93,6 +93,7 @@ export interface TransactionDrawerProps {
   onOpenChange: (open: boolean) => void;
   initialType?: CreateTxType;
   editingTransaction?: TransactionOut | null;
+  duplicateFrom?: TransactionOut | null;
   defaultAccountId?: number | null;
   defaultCardId?: number | null;
   initialUseCreditCard?: boolean;
@@ -103,12 +104,14 @@ export function TransactionDrawer({
   onOpenChange,
   initialType = 'expense',
   editingTransaction = null,
+  duplicateFrom = null,
   defaultAccountId = null,
   defaultCardId = null,
   initialUseCreditCard = false,
 }: TransactionDrawerProps) {
   const { activeProfileId, year, month } = useAppState();
   const isEditing = editingTransaction !== null;
+  const isDuplicating = !isEditing && duplicateFrom !== null;
 
   const createMutation = useCreateTransaction();
   const updateMutation = useUpdateTransaction();
@@ -206,6 +209,11 @@ export function TransactionDrawer({
     return activeCards.find((c) => c.is_default) ?? activeCards[0] ?? null;
   }, [activeCards, defaultCardId]);
 
+  const defaultAccountOptionRef = React.useRef(defaultAccountOption);
+  defaultAccountOptionRef.current = defaultAccountOption;
+  const defaultCardOptionRef = React.useRef(defaultCardOption);
+  defaultCardOptionRef.current = defaultCardOption;
+
   // Reset form when opening / switching transaction
   React.useEffect(() => {
     if (!open) return;
@@ -215,6 +223,9 @@ export function TransactionDrawer({
     setPendingFile(null);
     setPendingPatchPayload(null);
     setScopeDialogOpen(false);
+
+    const fallbackAccount = defaultAccountOptionRef.current;
+    const fallbackCard = defaultCardOptionRef.current;
 
     if (editingTransaction) {
       const mappedType: CreateTxType =
@@ -260,6 +271,62 @@ export function TransactionDrawer({
       setRecurrenceType(editingTransaction.recurrence_type);
       setHasAttachment(editingTransaction.has_attachment);
       setAttachmentFilename(editingTransaction.attachment_filename);
+    } else if (duplicateFrom) {
+      const today = getTodayISO();
+      const mappedType: CreateTxType =
+        duplicateFrom.type === 'income'
+          ? 'income'
+          : duplicateFrom.type === 'transfer'
+            ? 'transfer'
+            : 'expense';
+      const shouldUseCard =
+        duplicateFrom.credit_card_id !== null && mappedType !== 'transfer';
+
+      setTxType(mappedType);
+      setUseCreditCard(shouldUseCard);
+      setCreditCardId(
+        duplicateFrom.credit_card_id !== null
+          ? String(duplicateFrom.credit_card_id)
+          : fallbackCard
+            ? String(fallbackCard.id)
+            : '',
+      );
+      setDescription(duplicateFrom.description);
+      setAmountText(centsToInputString(duplicateFrom.amount_cents));
+      setAccountId(
+        duplicateFrom.account_id !== null
+          ? String(duplicateFrom.account_id)
+          : fallbackAccount
+            ? String(fallbackAccount.id)
+            : '',
+      );
+      setDestinationAccountId(
+        mappedType === 'transfer' && duplicateFrom.destination_account_id !== null
+          ? String(duplicateFrom.destination_account_id)
+          : '',
+      );
+      setCategoryId(
+        mappedType !== 'transfer' && duplicateFrom.category_id !== null
+          ? String(duplicateFrom.category_id)
+          : '',
+      );
+      setDateTransaction(today);
+      setDateDue(today);
+      setDateDueTouched(false);
+      setIsEffective(!shouldUseCard);
+      setDateEffective(today);
+      setSelectedTagIds(duplicateFrom.tags.map((t) => t.id));
+      setNotes(duplicateFrom.notes ?? '');
+      setIgnoreInTotals(duplicateFrom.ignore_in_totals ?? false);
+      setRecurrenceType('variable');
+      setFrequency('monthly');
+      setIntervalCount('1');
+      setEndDate('');
+      setTotalInstallments('2');
+      setStartInstallment('1');
+      setAmountMode('per_installment');
+      setHasAttachment(false);
+      setAttachmentFilename(null);
     } else {
       const today = getTodayISO();
       const shouldUseCard =
@@ -267,10 +334,22 @@ export function TransactionDrawer({
         initialType !== 'transfer';
       setTxType(initialType);
       setUseCreditCard(shouldUseCard);
-      setCreditCardId(defaultCardOption ? String(defaultCardOption.id) : '');
+      setCreditCardId(
+        defaultCardId !== null
+          ? String(defaultCardId)
+          : fallbackCard
+            ? String(fallbackCard.id)
+            : '',
+      );
       setDescription('');
       setAmountText('');
-      setAccountId(defaultAccountOption ? String(defaultAccountOption.id) : '');
+      setAccountId(
+        defaultAccountId !== null
+          ? String(defaultAccountId)
+          : fallbackAccount
+            ? String(fallbackAccount.id)
+            : '',
+      );
       setDestinationAccountId('');
       setCategoryId('');
       setDateTransaction(today);
@@ -294,9 +373,9 @@ export function TransactionDrawer({
   }, [
     open,
     editingTransaction,
+    duplicateFrom,
     initialType,
-    defaultAccountOption,
-    defaultCardOption,
+    defaultAccountId,
     defaultCardId,
     initialUseCreditCard,
   ]);
@@ -779,8 +858,17 @@ export function TransactionDrawer({
                 id="tx-drawer-title"
                 className="text-base font-semibold text-slate-900 dark:text-slate-100"
               >
-                {isEditing ? 'Editar lançamento' : 'Novo lançamento'}
+                {isEditing
+                  ? 'Editar lançamento'
+                  : isDuplicating
+                    ? 'Duplicar lançamento'
+                    : 'Novo lançamento'}
               </h2>
+              {isDuplicating && (
+                <Badge variant="secondary" className="text-[10px]">
+                  Nova cópia
+                </Badge>
+              )}
               {isEditing && editingTransaction && (
                 <Badge
                   variant={
@@ -804,7 +892,9 @@ export function TransactionDrawer({
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {isEditing
                 ? 'Atualize os valores, datas, categorias, tags ou comprovante.'
-                : 'Registre receitas, despesas, transferências e recorrências.'}
+                : isDuplicating
+                  ? 'Revise os campos pré-preenchidos e salve como um novo lançamento independente.'
+                  : 'Registre receitas, despesas, transferências e recorrências.'}
             </p>
           </div>
           <button

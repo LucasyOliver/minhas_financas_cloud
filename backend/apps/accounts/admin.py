@@ -16,6 +16,7 @@ class AccountAdmin(admin.ModelAdmin):
         'include_in_balance',
         'is_default',
         'is_archived',
+        'display_order',
         'created_at',
     )
     list_filter = (
@@ -26,4 +27,4 @@ class AccountAdmin(admin.ModelAdmin):
         'is_archived',
     )
     search_fields = ('name', 'institution')
-    ordering = ('-is_default', 'name')
+    ordering = ('display_order', '-is_default', 'name')

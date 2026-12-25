@@ -11,7 +11,7 @@ import {
   CardTitle,
   SubCard,
 } from '@/components/ui/card';
-import { AccountIcon } from '@/pages/Accounts/AccountFormDialog';
+import { InstitutionBadge } from '@/lib/institutionLogos';
 import type { AccountSummaryOut, AccountsTotalsOut } from '@/types/accounts';
 
 interface AccountsSummaryCardProps {
@@ -94,17 +94,13 @@ export function AccountsSummaryCard({
                     >
                       <td className="py-3 pr-3">
                         <div className="flex items-center gap-3">
-                          <span
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-2xs"
-                            style={{
-                              backgroundColor: account.color || '#2563EB',
-                            }}
-                          >
-                            <AccountIcon
-                              name={account.icon}
-                              className="h-4 w-4"
-                            />
-                          </span>
+                          <InstitutionBadge
+                            institution={account.institution}
+                            name={account.name}
+                            icon={account.icon}
+                            color={account.color}
+                            size="sm"
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate font-medium text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">

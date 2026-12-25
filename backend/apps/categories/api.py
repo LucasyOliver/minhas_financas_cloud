@@ -4,16 +4,19 @@ from ninja import Router
 
 from apps.categories.schemas import (
     CategoryArchiveIn,
+    CategoryDateReference,
     CategoryIn,
     CategoryOut,
     CategoryPatchIn,
     CategoryType,
+    TagArchiveIn,
     TagIn,
     TagOut,
     TagPatchIn,
 )
 from apps.categories.services import (
     archive_category,
+    archive_tag,
     create_category,
     create_tag,
     delete_category,
@@ -33,6 +36,10 @@ def get_categories(
     request: HttpRequest,
     type: CategoryType | None = None,
     include_archived: bool = False,
+    year: int | None = None,
+    month: int | None = None,
+    include_pending: bool = True,
+    date_reference: CategoryDateReference = 'due',
     profile_id: int | None = None,
 ):
     resolved_profile_id = resolve_profile_id(request, profile_id)
@@ -40,6 +47,10 @@ def get_categories(
         profile_id=resolved_profile_id,
         category_type=type,
         include_archived=include_archived,
+        year=year,
+        month=month,
+        include_pending=include_pending,
+        date_reference=date_reference,
     )
 
 
@@ -123,6 +134,22 @@ def patch_tag(
 ):
     resolved_profile_id = resolve_profile_id(request, profile_id)
     return update_tag(resolved_profile_id, tag_id, payload)
+
+
+@tags_router.post('/{tag_id}/archive', response=TagOut)
+def post_archive_tag(
+    request: HttpRequest,
+    tag_id: int,
+    payload: TagArchiveIn | None = None,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id)
+    target_archived = payload.is_archived if payload is not None else None
+    return archive_tag(
+        resolved_profile_id,
+        tag_id,
+        is_archived=target_archived,
+    )
 
 
 @tags_router.delete('/{tag_id}', response={204: None})

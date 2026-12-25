@@ -1,4 +1,6 @@
 import calendar
+import csv
+import io
 from datetime import date, timedelta
 
 from core.exceptions import DomainError
@@ -16,6 +18,7 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Coalesce, ExtractMonth
+from django.http import HttpResponse
 from django.utils import timezone
 
 from apps.accounts import services as accounts_services
@@ -46,6 +49,7 @@ from apps.reports.schemas import (
     ExpenseInsightsOut,
     KpiMetricOut,
     RecurrenceBreakdownOut,
+    ReportComparisonOut,
     ReportFilterIn,
     ReportGroupItemOut,
     ReportQueryOut,
@@ -2115,23 +2119,107 @@ def _build_report_series(
     return series
 
 
-def execute_report_query(
+_CSV_FORMULA_CHARS = ('=', '+', '-', '@')
+_CSV_EXPORT_HEADERS = (
+    'Data Lançamento',
+    'Data Vencimento',
+    'Data Efetivação',
+    'Tipo',
+    'Descrição',
+    'Categoria',
+    'Subcategoria',
+    'Conta/Cartão',
+    'Tags',
+    'Situação',
+    'Valor (R$)',
+    'Notas',
+)
+
+
+def _compute_previous_period(
+    date_start: date,
+    date_end: date,
+) -> tuple[date, date]:
+    last_day_of_end_month = calendar.monthrange(
+        date_end.year,
+        date_end.month,
+    )[1]
+    if date_start.day == 1 and date_end.day == last_day_of_end_month:
+        months_span = (
+            (date_end.year - date_start.year) * 12
+            + (date_end.month - date_start.month)
+            + 1
+        )
+        prev_start_y, prev_start_m = _add_months(
+            date_start.year,
+            date_start.month,
+            -months_span,
+        )
+        prev_end_y, prev_end_m = _add_months(
+            date_start.year,
+            date_start.month,
+            -1,
+        )
+        prev_start = date(prev_start_y, prev_start_m, 1)
+        prev_end_last_day = calendar.monthrange(prev_end_y, prev_end_m)[1]
+        prev_end = date(prev_end_y, prev_end_m, prev_end_last_day)
+        return prev_start, prev_end
+
+    span_days = (date_end - date_start).days + 1
+    prev_end = date_start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=span_days - 1)
+    return prev_start, prev_end
+
+
+def _calc_comparison_delta_percent(
+    delta_cents: int,
+    previous_cents: int,
+) -> float | None:
+    if previous_cents == 0:
+        return None
+    return round((delta_cents / abs(previous_cents)) * 100, 2)
+
+
+def _sanitize_csv_text(value: str | None) -> str:
+    if not value:
+        return ''
+    text = str(value)
+    stripped = text.lstrip(' \t\r\n')
+    if text.startswith(('\t', '\r')) or (
+        stripped and stripped[0] in _CSV_FORMULA_CHARS
+    ):
+        return f"'{text}"
+    return text
+
+
+def _format_cents_brl(amount_cents: int, *, negative: bool = False) -> str:
+    sign = '-' if negative and amount_cents > 0 else ''
+    abs_cents = abs(amount_cents)
+    reais = abs_cents // 100
+    centavos = abs_cents % 100
+    return f'{sign}{reais},{centavos:02d}'
+
+
+def _compute_report_total(
+    report_type: str,
+    income_cents: int,
+    expense_cents: int,
+) -> int:
+    if report_type == 'expense':
+        return expense_cents
+    if report_type == 'income':
+        return income_cents
+    return income_cents - expense_cents
+
+
+def _fetch_report_transactions(
     profile_id: int,
     payload: ReportFilterIn,
-) -> ReportQueryOut:
-    if payload.date_end < payload.date_start:
-        raise DomainError(
-            detail='A data final deve ser maior ou igual à data inicial.',
-            code='INVALID_DATE_RANGE',
-            status_code=400,
-        )
-    _validate_date_reference(payload.date_reference)
-
-    tx_services.ensure_materialized(
-        profile_id=profile_id,
-        up_to_date=payload.date_end,
-    )
-
+    date_start: date,
+    date_end: date,
+    *,
+    expanded_category_ids: set[int] | None = None,
+) -> list[Transaction]:
     if payload.report_type == 'expense':
         allowed_types: tuple[str, ...] = (TransactionType.EXPENSE,)
     elif payload.report_type == 'income':
@@ -2144,8 +2232,8 @@ def execute_report_query(
         ignore_in_totals=False,
     )
     qs = _annotate_ref_date(qs, payload.date_reference).filter(
-        ref_date__gte=payload.date_start,
-        ref_date__lte=payload.date_end,
+        ref_date__gte=date_start,
+        ref_date__lte=date_end,
     )
 
     if payload.status == 'effective':
@@ -2161,14 +2249,8 @@ def execute_report_query(
     if payload.recurrence_types:
         qs = qs.filter(recurrence_type__in=payload.recurrence_types)
 
-    if payload.category_ids:
-        expanded_ids = set(payload.category_ids)
-        child_ids = Category.objects.filter(
-            profile_id=profile_id,
-            parent_id__in=expanded_ids,
-        ).values_list('id', flat=True)
-        expanded_ids.update(child_ids)
-        qs = qs.filter(category_id__in=expanded_ids)
+    if expanded_category_ids is not None:
+        qs = qs.filter(category_id__in=expanded_category_ids)
 
     if payload.tag_ids:
         qs = qs.filter(
@@ -2194,7 +2276,110 @@ def execute_report_query(
         qs = qs.filter(credit_card_id__isnull=True)
 
     order_fields = REPORT_SORT_MAPPING.get(payload.sort_by, ('date_due', 'id'))
-    tx_list = list(qs.order_by(*order_fields))
+    return list(qs.order_by(*order_fields))
+
+
+def _resolve_expanded_category_ids(
+    profile_id: int,
+    category_ids: list[int],
+) -> set[int] | None:
+    if not category_ids:
+        return None
+    expanded_ids = set(category_ids)
+    child_ids = Category.objects.filter(
+        profile_id=profile_id,
+        parent_id__in=expanded_ids,
+    ).values_list('id', flat=True)
+    expanded_ids.update(child_ids)
+    return expanded_ids
+
+
+def _merge_groups_with_previous(
+    current_groups: list[ReportGroupItemOut],
+    previous_groups: list[ReportGroupItemOut],
+) -> list[ReportGroupItemOut]:
+    prev_by_key = {item.key: item for item in previous_groups}
+    seen_keys: set[str] = set()
+    merged: list[ReportGroupItemOut] = []
+
+    for curr in current_groups:
+        seen_keys.add(curr.key)
+        prev = prev_by_key.get(curr.key)
+        prev_total = prev.total_cents if prev is not None else 0
+        delta_cents = curr.total_cents - prev_total
+        merged.append(
+            curr.model_copy(
+                update={
+                    'previous_total_cents': prev_total,
+                    'delta_cents': delta_cents,
+                    'delta_percent': _calc_comparison_delta_percent(
+                        delta_cents,
+                        prev_total,
+                    ),
+                }
+            )
+        )
+
+    for prev in previous_groups:
+        if prev.key in seen_keys:
+            continue
+        delta_cents = -prev.total_cents
+        merged.append(
+            ReportGroupItemOut(
+                key=prev.key,
+                label=prev.label,
+                icon=prev.icon,
+                color=prev.color,
+                total_cents=0,
+                percent=0.0,
+                transaction_count=0,
+                previous_total_cents=prev.total_cents,
+                delta_cents=delta_cents,
+                delta_percent=_calc_comparison_delta_percent(
+                    delta_cents,
+                    prev.total_cents,
+                ),
+            )
+        )
+
+    merged.sort(
+        key=lambda item: (
+            -item.total_cents,
+            -(item.previous_total_cents or 0),
+            item.label.lower(),
+        )
+    )
+    return merged
+
+
+def execute_report_query(
+    profile_id: int,
+    payload: ReportFilterIn,
+) -> ReportQueryOut:
+    if payload.date_end < payload.date_start:
+        raise DomainError(
+            detail='A data final deve ser maior ou igual à data inicial.',
+            code='INVALID_DATE_RANGE',
+            status_code=400,
+        )
+    _validate_date_reference(payload.date_reference)
+
+    tx_services.ensure_materialized(
+        profile_id=profile_id,
+        up_to_date=payload.date_end,
+    )
+
+    expanded_category_ids = _resolve_expanded_category_ids(
+        profile_id,
+        payload.category_ids,
+    )
+    tx_list = _fetch_report_transactions(
+        profile_id=profile_id,
+        payload=payload,
+        date_start=payload.date_start,
+        date_end=payload.date_end,
+        expanded_category_ids=expanded_category_ids,
+    )
 
     total_income_cents = sum(
         tx.amount_cents for tx in tx_list if tx.type == TransactionType.INCOME
@@ -2202,13 +2387,11 @@ def execute_report_query(
     total_expense_cents = sum(
         tx.amount_cents for tx in tx_list if tx.type == TransactionType.EXPENSE
     )
-
-    if payload.report_type == 'expense':
-        total_cents = total_expense_cents
-    elif payload.report_type == 'income':
-        total_cents = total_income_cents
-    else:
-        total_cents = total_income_cents - total_expense_cents
+    total_cents = _compute_report_total(
+        payload.report_type,
+        total_income_cents,
+        total_expense_cents,
+    )
 
     transfers_raw = accounts_services.get_transfers_summary(
         profile_id=profile_id,
@@ -2221,6 +2404,50 @@ def execute_report_query(
     )
 
     groups = _group_transactions(tx_list, payload.group_by)
+
+    comparison: ReportComparisonOut | None = None
+    if payload.compare_previous_period:
+        prev_start, prev_end = _compute_previous_period(
+            payload.date_start,
+            payload.date_end,
+        )
+        prev_tx_list = _fetch_report_transactions(
+            profile_id=profile_id,
+            payload=payload,
+            date_start=prev_start,
+            date_end=prev_end,
+            expanded_category_ids=expanded_category_ids,
+        )
+        prev_income_cents = sum(
+            tx.amount_cents
+            for tx in prev_tx_list
+            if tx.type == TransactionType.INCOME
+        )
+        prev_expense_cents = sum(
+            tx.amount_cents
+            for tx in prev_tx_list
+            if tx.type == TransactionType.EXPENSE
+        )
+        prev_total_cents = _compute_report_total(
+            payload.report_type,
+            prev_income_cents,
+            prev_expense_cents,
+        )
+        comp_delta_cents = total_cents - prev_total_cents
+        comparison = ReportComparisonOut(
+            previous_date_start=prev_start,
+            previous_date_end=prev_end,
+            previous_total_cents=prev_total_cents,
+            delta_cents=comp_delta_cents,
+            delta_percent=_calc_comparison_delta_percent(
+                comp_delta_cents,
+                prev_total_cents,
+            ),
+        )
+        if payload.group_by != 'none':
+            prev_groups = _group_transactions(prev_tx_list, payload.group_by)
+            groups = _merge_groups_with_previous(groups, prev_groups)
+
     series = _build_report_series(
         transactions=tx_list,
         date_start=payload.date_start,
@@ -2240,7 +2467,100 @@ def execute_report_query(
         groups=groups,
         series=series,
         transactions=serialized_transactions,
+        comparison=comparison,
     )
+
+
+def export_report_csv(
+    profile_id: int,
+    payload: ReportFilterIn,
+) -> HttpResponse:
+    if payload.date_end < payload.date_start:
+        raise DomainError(
+            detail='A data final deve ser maior ou igual à data inicial.',
+            code='INVALID_DATE_RANGE',
+            status_code=400,
+        )
+    _validate_date_reference(payload.date_reference)
+
+    tx_services.ensure_materialized(
+        profile_id=profile_id,
+        up_to_date=payload.date_end,
+    )
+    expanded_category_ids = _resolve_expanded_category_ids(
+        profile_id,
+        payload.category_ids,
+    )
+    tx_list = _fetch_report_transactions(
+        profile_id=profile_id,
+        payload=payload,
+        date_start=payload.date_start,
+        date_end=payload.date_end,
+        expanded_category_ids=expanded_category_ids,
+    )
+
+    buffer = io.StringIO()
+    buffer.write('\ufeff')
+    writer = csv.writer(buffer, delimiter=';', lineterminator='\r\n')
+    writer.writerow(_CSV_EXPORT_HEADERS)
+
+    for tx in tx_list:
+        cat = tx.category
+        if cat is not None and cat.parent is not None:
+            cat_name = cat.parent.name
+            subcat_name = cat.name
+        elif cat is not None:
+            cat_name = cat.name
+            subcat_name = ''
+        else:
+            cat_name = ''
+            subcat_name = ''
+
+        if tx.credit_card is not None:
+            account_or_card = tx.credit_card.name
+        elif tx.account is not None:
+            account_or_card = tx.account.name
+        else:
+            account_or_card = ''
+
+        tags_str = ', '.join(tag.name for tag in tx.tags.all())
+        status_label = 'Efetivado' if tx.is_effective else 'Pendente'
+        amount_str = _format_cents_brl(
+            tx.amount_cents,
+            negative=(tx.type == TransactionType.EXPENSE),
+        )
+
+        writer.writerow(
+            [
+                tx.date_transaction.strftime('%d/%m/%Y'),
+                tx.date_due.strftime('%d/%m/%Y'),
+                (
+                    tx.date_effective.strftime('%d/%m/%Y')
+                    if tx.date_effective is not None
+                    else ''
+                ),
+                tx.get_type_display(),
+                _sanitize_csv_text(tx.description),
+                _sanitize_csv_text(cat_name),
+                _sanitize_csv_text(subcat_name),
+                _sanitize_csv_text(account_or_card),
+                _sanitize_csv_text(tags_str),
+                status_label,
+                amount_str,
+                _sanitize_csv_text(tx.notes),
+            ]
+        )
+
+    filename = (
+        f'relatorio_{payload.date_start.isoformat()}_'
+        f'{payload.date_end.isoformat()}.csv'
+    )
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type='text/csv; charset=utf-8',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 
 def _validate_saved_filter_name(

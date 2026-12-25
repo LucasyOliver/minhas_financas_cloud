@@ -93,6 +93,7 @@ function buildInitialFilter(year: number, month: number): ReportFilterIn {
     account_ids: [],
     credit_card_ids: [],
     debit_only: false,
+    compare_previous_period: false,
   };
 }
 
@@ -203,16 +204,30 @@ export function ReportsPage() {
 
   const [activeTab, setActiveTab] = React.useState<ReportsTab>('filter');
   const [filter, setFilter] = React.useState<ReportFilterIn>(() =>
-    incomingState?.filter ? incomingState.filter : buildInitialFilter(year, month),
+    incomingState?.filter
+      ? {
+          ...buildInitialFilter(year, month),
+          ...incomingState.filter,
+          compare_previous_period: Boolean(
+            incomingState.filter.compare_previous_period,
+          ),
+        }
+      : buildInitialFilter(year, month),
   );
 
   // Hydrate when returning from ReportDetailPage with state.filter
   React.useEffect(() => {
     if (incomingState?.filter) {
-      setFilter(incomingState.filter);
+      setFilter({
+        ...buildInitialFilter(year, month),
+        ...incomingState.filter,
+        compare_previous_period: Boolean(
+          incomingState.filter.compare_previous_period,
+        ),
+      });
       setActiveTab('filter');
     }
-  }, [incomingState?.filter]);
+  }, [incomingState?.filter, month, year]);
 
   // Save Filter Dialog State
   const [saveDialogOpen, setSaveDialogOpen] = React.useState(false);
@@ -702,6 +717,27 @@ export function ReportsPage() {
                       disabled={filter.status === 'effective'}
                       onCheckedChange={(checked) =>
                         updateFilter('include_pending', checked)
+                      }
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-3.5 py-2.5">
+                    <div>
+                      <Label
+                        htmlFor="report-compare-previous"
+                        className="cursor-pointer text-xs font-medium text-slate-800 dark:text-slate-200"
+                      >
+                        Comparar com período anterior
+                      </Label>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Exibe a variação em valor e percentual em relação ao período anterior equivalente
+                      </p>
+                    </div>
+                    <Switch
+                      id="report-compare-previous"
+                      checked={Boolean(filter.compare_previous_period)}
+                      onCheckedChange={(checked) =>
+                        updateFilter('compare_previous_period', checked)
                       }
                     />
                   </div>
@@ -1227,6 +1263,11 @@ export function ReportsPage() {
                                 Apenas débito
                               </Badge>
                             )}
+                            {cfg.compare_previous_period && (
+                              <Badge variant="outline" className="text-[10px]">
+                                Comparativo
+                              </Badge>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1237,7 +1278,15 @@ export function ReportsPage() {
                           variant="default"
                           onClick={() =>
                             navigate('/reports/detail', {
-                              state: { filter: item.filter_config },
+                              state: {
+                                filter: {
+                                  ...buildInitialFilter(year, month),
+                                  ...item.filter_config,
+                                  compare_previous_period: Boolean(
+                                    item.filter_config.compare_previous_period,
+                                  ),
+                                },
+                              },
                             })
                           }
                         >
@@ -1248,7 +1297,13 @@ export function ReportsPage() {
                           size="sm"
                           variant="outline"
                           onClick={() => {
-                            setFilter(item.filter_config);
+                            setFilter({
+                              ...buildInitialFilter(year, month),
+                              ...item.filter_config,
+                              compare_previous_period: Boolean(
+                                item.filter_config.compare_previous_period,
+                              ),
+                            });
                             setActiveTab('filter');
                             showToast(`Filtro "${item.name}" carregado no formulário.`);
                           }}

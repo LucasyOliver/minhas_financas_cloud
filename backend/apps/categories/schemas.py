@@ -4,6 +4,7 @@ from ninja import Schema
 from pydantic import Field
 
 CategoryType = Literal['expense', 'income']
+CategoryDateReference = Literal['due', 'transaction', 'effective']
 
 
 class CategoryIn(Schema):
@@ -32,6 +33,7 @@ class CategoryOut(Schema):
     icon: str
     color: str
     is_archived: bool
+    monthly_total_cents: int | None = None
     subcategories: list['CategoryOut'] = Field(default_factory=list)
 
 
@@ -46,6 +48,10 @@ class TagIn(Schema):
 class TagPatchIn(Schema):
     name: str | None = None
     color: str | None = None
+    is_archived: bool | None = None
+
+
+class TagArchiveIn(Schema):
     is_archived: bool | None = None
 
 

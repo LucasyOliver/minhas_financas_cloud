@@ -4,6 +4,7 @@ import type {
   CategoryIn,
   CategoryOut,
   CategoryPatchIn,
+  TagArchiveIn,
   TagIn,
   TagOut,
   TagPatchIn,
@@ -15,6 +16,10 @@ export const categoriesApi = {
       params: {
         type: params.type,
         include_archived: params.include_archived,
+        year: params.year,
+        month: params.month,
+        include_pending: params.include_pending,
+        date_reference: params.date_reference,
       },
     }),
 
@@ -60,6 +65,15 @@ export const tagsApi = {
       method: 'PATCH',
       body: payload,
     }),
+
+  archive: (tagId: number, isArchived?: boolean | null) => {
+    const payload: TagArchiveIn =
+      isArchived === undefined ? {} : { is_archived: isArchived };
+    return apiRequest<TagOut>(`/tags/${tagId}/archive`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
 
   remove: (tagId: number) =>
     apiRequest<void>(`/tags/${tagId}`, {

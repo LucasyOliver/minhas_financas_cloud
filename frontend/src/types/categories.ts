@@ -1,3 +1,5 @@
+import type { DateReference } from '@/types/budgets';
+
 export type CategoryType = 'expense' | 'income';
 
 export interface CategoryIn {
@@ -22,12 +24,17 @@ export interface CategoryOut {
   icon: string;
   color: string;
   is_archived: boolean;
+  monthly_total_cents?: number | null;
   subcategories: CategoryOut[];
 }
 
 export interface CategoriesListParams {
   type?: CategoryType;
   include_archived?: boolean;
+  year?: number;
+  month?: number;
+  include_pending?: boolean;
+  date_reference?: DateReference;
 }
 
 export interface TagIn {
@@ -38,6 +45,11 @@ export interface TagIn {
 export interface TagPatchIn {
   name?: string;
   color?: string;
+  is_archived?: boolean | null;
+}
+
+export interface TagArchiveIn {
+  is_archived?: boolean | null;
 }
 
 export interface TagOut {

@@ -1,10 +1,15 @@
+import calendar
+from datetime import date
+
 from core.exceptions import DomainError
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, DateField, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.categories.models import Category, Tag
 from apps.categories.schemas import (
+    CategoryDateReference,
     CategoryIn,
     CategoryOut,
     CategoryPatchIn,
@@ -13,10 +18,13 @@ from apps.categories.schemas import (
     TagPatchIn,
 )
 
+VALID_DATE_REFERENCES = frozenset({'due', 'transaction', 'effective'})
+
 
 def _serialize_category(
     category: Category,
     subcategories: list[CategoryOut] | None = None,
+    monthly_total_cents: int | None = None,
 ) -> CategoryOut:
     return CategoryOut(
         id=category.id,
@@ -26,6 +34,7 @@ def _serialize_category(
         icon=category.icon,
         color=category.color,
         is_archived=category.is_archived,
+        monthly_total_cents=monthly_total_cents,
         subcategories=subcategories if subcategories is not None else [],
     )
 
@@ -66,11 +75,106 @@ def _validate_non_empty_name(
     return cleaned
 
 
+def _fetch_monthly_category_totals(
+    profile_id: int,
+    year: int,
+    month: int,
+    *,
+    category_type: str | None = None,
+    include_pending: bool = True,
+    date_reference: CategoryDateReference = 'due',
+) -> tuple[dict[int, int], dict[int, int]]:
+    if not (2000 <= year <= 2100) or not (1 <= month <= 12):
+        raise DomainError(
+            detail='Período informado inválido.',
+            code='INVALID_PERIOD',
+            status_code=400,
+        )
+    if date_reference not in VALID_DATE_REFERENCES:
+        raise DomainError(
+            detail='Data de referência inválida.',
+            code='INVALID_DATE_REFERENCE',
+            status_code=400,
+        )
+
+    last_day = calendar.monthrange(year, month)[1]
+    month_start = date(year, month, 1)
+    month_end = date(year, month, last_day)
+
+    from apps.transactions.models import Transaction, TransactionType
+    from apps.transactions.services import ensure_materialized
+
+    ensure_materialized(profile_id=profile_id, up_to_date=month_end)
+
+    allowed_types = (
+        (category_type,)
+        if category_type in (TransactionType.INCOME, TransactionType.EXPENSE)
+        else (TransactionType.INCOME, TransactionType.EXPENSE)
+    )
+    tx_qs = Transaction.objects.filter(
+        profile_id=profile_id,
+        type__in=allowed_types,
+        ignore_in_totals=False,
+        category_id__isnull=False,
+    )
+    if not include_pending:
+        tx_qs = tx_qs.filter(is_effective=True)
+
+    if date_reference == 'transaction':
+        tx_qs = tx_qs.filter(
+            date_transaction__gte=month_start,
+            date_transaction__lte=month_end,
+        )
+    elif date_reference == 'effective':
+        tx_qs = tx_qs.annotate(
+            ref_date=Coalesce(
+                'date_effective',
+                'date_due',
+                output_field=DateField(),
+            )
+        ).filter(ref_date__gte=month_start, ref_date__lte=month_end)
+    else:
+        tx_qs = tx_qs.filter(
+            date_due__gte=month_start,
+            date_due__lte=month_end,
+        )
+
+    rows = tx_qs.values('category_id', 'category__parent_id').annotate(
+        total_cents=Coalesce(Sum('amount_cents'), Value(0))
+    )
+
+    direct_totals: dict[int, int] = {}
+    children_totals: dict[int, int] = {}
+    for row in rows:
+        cat_id = int(row['category_id'])
+        total_cents = int(row['total_cents'])
+        direct_totals[cat_id] = total_cents
+        parent_id = row['category__parent_id']
+        if parent_id is not None:
+            pid = int(parent_id)
+            children_totals[pid] = children_totals.get(pid, 0) + total_cents
+
+    return direct_totals, children_totals
+
+
 def list_categories_tree(
     profile_id: int,
     category_type: str | None = None,
     include_archived: bool = False,
+    year: int | None = None,
+    month: int | None = None,
+    include_pending: bool = True,
+    date_reference: CategoryDateReference = 'due',
 ) -> list[CategoryOut]:
+    if (year is None) != (month is None):
+        raise DomainError(
+            detail=(
+                'Informe ano e mês juntos para consultar os totais mensais.'
+            ),
+            code='INVALID_PERIOD',
+            status_code=400,
+        )
+
     queryset = Category.objects.filter(profile_id=profile_id)
     if category_type is not None:
         queryset = queryset.filter(type=category_type)
@@ -78,6 +182,19 @@ def list_categories_tree(
         queryset = queryset.filter(is_archived=False)
 
     categories = list(queryset.order_by('name', 'id'))
+
+    direct_totals: dict[int, int] | None = None
+    children_totals: dict[int, int] | None = None
+    if year is not None and month is not None:
+        direct_totals, children_totals = _fetch_monthly_category_totals(
+            profile_id=profile_id,
+            year=year,
+            month=month,
+            category_type=category_type,
+            include_pending=include_pending,
+            date_reference=date_reference,
+        )
+
     children_by_parent: dict[int, list[CategoryOut]] = {}
     roots: list[Category] = []
 
@@ -85,17 +202,31 @@ def list_categories_tree(
         if cat.parent_id is None:
             roots.append(cat)
         else:
+            sub_total = (
+                direct_totals.get(cat.id, 0)
+                if direct_totals is not None
+                else None
+            )
             children_by_parent.setdefault(cat.parent_id, []).append(
-                _serialize_category(cat)
+                _serialize_category(cat, monthly_total_cents=sub_total)
             )
 
-    return [
-        _serialize_category(
-            root,
-            subcategories=children_by_parent.get(root.id, []),
+    result: list[CategoryOut] = []
+    for root in roots:
+        if direct_totals is not None and children_totals is not None:
+            root_total: int | None = direct_totals.get(
+                root.id, 0
+            ) + children_totals.get(root.id, 0)
+        else:
+            root_total = None
+        result.append(
+            _serialize_category(
+                root,
+                subcategories=children_by_parent.get(root.id, []),
+                monthly_total_cents=root_total,
+            )
         )
-        for root in roots
-    ]
+    return result
 
 
 def create_category(profile_id: int, payload: CategoryIn) -> CategoryOut:
@@ -433,6 +564,36 @@ def update_tag(
     if update_fields:
         update_fields.append('updated_at')
         tag.save(update_fields=update_fields)
+
+    usage_count = getattr(tag, 'usage_count', 0) if has_transactions else 0
+    return _serialize_tag(tag, usage_count=usage_count)
+
+
+@transaction.atomic
+def archive_tag(
+    profile_id: int,
+    tag_id: int,
+    is_archived: bool | None = None,
+) -> TagOut:
+    queryset = Tag.objects.filter(id=tag_id, profile_id=profile_id)
+    has_transactions = _tag_has_transactions_relation()
+    if has_transactions:
+        queryset = queryset.annotate(
+            usage_count=Count('transactions', distinct=True)
+        )
+    tag = queryset.first()
+    if tag is None:
+        raise DomainError(
+            detail='Tag não encontrada.',
+            code='TAG_NOT_FOUND',
+            status_code=404,
+        )
+
+    target_archived = (
+        (not tag.is_archived) if is_archived is None else is_archived
+    )
+    tag.is_archived = target_archived
+    tag.save(update_fields=['is_archived', 'updated_at'])
 
     usage_count = getattr(tag, 'usage_count', 0) if has_transactions else 0
     return _serialize_tag(tag, usage_count=usage_count)

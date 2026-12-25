@@ -12,6 +12,8 @@ import type {
   BatchEffectiveIn,
   RecurrenceScope,
   ToggleEffectiveIn,
+  TransactionBatchDeleteIn,
+  TransactionBatchUpdateIn,
   TransactionCreateIn,
   TransactionPatchIn,
   TransactionsListParams,
@@ -30,6 +32,7 @@ function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['balance-breakdown'] });
   queryClient.invalidateQueries({ queryKey: ['analytics'] });
   queryClient.invalidateQueries({ queryKey: ['reports'] });
+  queryClient.invalidateQueries({ queryKey: ['categories'] });
   queryClient.invalidateQueries({ queryKey: ['tags'] });
 }
 
@@ -115,6 +118,28 @@ export function useBatchTransactionEffective() {
   return useMutation({
     mutationFn: (payload: BatchEffectiveIn) =>
       transactionsApi.batchEffective(payload),
+    onSuccess: () => {
+      invalidateFinancialQueries(queryClient);
+    },
+  });
+}
+
+export function useBatchUpdateTransactions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: TransactionBatchUpdateIn) =>
+      transactionsApi.batchUpdate(payload),
+    onSuccess: () => {
+      invalidateFinancialQueries(queryClient);
+    },
+  });
+}
+
+export function useBatchDeleteTransactions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: TransactionBatchDeleteIn) =>
+      transactionsApi.batchDelete(payload),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient);
     },

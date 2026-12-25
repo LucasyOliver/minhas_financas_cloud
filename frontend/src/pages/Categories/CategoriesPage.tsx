@@ -10,10 +10,12 @@ import {
   Pencil,
   Plus,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 
 import { EmptyState } from '@/components/shared/EmptyState';
+import { MoneyValue } from '@/components/shared/MoneyValue';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +27,7 @@ import {
   useCategories,
   useDeleteCategory,
 } from '@/hooks/useCategories';
+import { MONTH_NAMES_PT } from '@/lib/currency';
 import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import {
@@ -35,10 +38,17 @@ import { useAppState } from '@/stores/appStore';
 import type { CategoryOut, CategoryType } from '@/types/categories';
 import { ApiError } from '@/types/common';
 
+function withAlphaHex(hex: string, alphaHex: string): string {
+  if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+    return `${hex}${alphaHex}`;
+  }
+  return hex;
+}
+
 export function CategoriesPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { searchQuery, setSearchQuery } = useAppState();
+  const { year, month, searchQuery, setSearchQuery } = useAppState();
   const [activeTab, setActiveTab] = React.useState<CategoryType>('expense');
   const [showArchived, setShowArchived] = React.useState(false);
   const [expandedIds, setExpandedIds] = React.useState<Record<number, boolean>>({});
@@ -64,6 +74,8 @@ export function CategoriesPage() {
   const { data: categories = [], isLoading, isError, error, refetch } = useCategories({
     type: activeTab,
     include_archived: showArchived,
+    year,
+    month,
   });
 
   // Carrega todas as raízes ativas para o seletor de categoria pai no diálogo
@@ -172,6 +184,8 @@ export function CategoriesPage() {
   const expensesTheme = getDomainTheme('expenses');
   const incomeTheme = getDomainTheme('income');
 
+  const monthLabel = `${MONTH_NAMES_PT[month - 1] ?? ''} de ${year}`;
+
   return (
     <div className="flex flex-col gap-4 pb-8">
       {/* Cabeçalho */}
@@ -184,7 +198,8 @@ export function CategoriesPage() {
             </h1>
             <p className="text-xs text-[var(--text-secondary)]">
               Hierarquia de até 2 níveis para classificar suas{' '}
-              {activeTab === 'expense' ? 'despesas' : 'receitas'} · {filteredCategories.length}{' '}
+              {activeTab === 'expense' ? 'despesas' : 'receitas'} — totais de {monthLabel} ·{' '}
+              {filteredCategories.length}{' '}
               {filteredCategories.length === 1 ? 'categoria' : 'categorias'} e {totalSubcategories}{' '}
               {totalSubcategories === 1 ? 'subcategoria' : 'subcategorias'}
             </p>
@@ -370,10 +385,30 @@ export function CategoriesPage() {
                           {category.name}
                         </span>
                         {hasSubs && (
-                          <Badge variant="secondary" className="text-[11px] font-normal">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(category.id)}
+                            title={
+                              expanded
+                                ? 'Recolher subcategorias'
+                                : 'Expandir subcategorias'
+                            }
+                            style={{
+                              backgroundColor: withAlphaHex(
+                                category.color || '#64748B',
+                                '1F',
+                              ),
+                              color: category.color || '#64748B',
+                              borderColor: withAlphaHex(
+                                category.color || '#64748B',
+                                '40',
+                              ),
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-opacity hover:opacity-80 cursor-pointer"
+                          >
                             {category.subcategories.length}{' '}
                             {category.subcategories.length === 1 ? 'sub' : 'subs'}
-                          </Badge>
+                          </button>
                         )}
                         {category.is_archived && (
                           <Badge variant="outline" className="text-[10px]">
@@ -383,59 +418,97 @@ export function CategoriesPage() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      {!category.is_archived && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      {category.monthly_total_cents !== null &&
+                        category.monthly_total_cents !== undefined && (
+                          <div
+                            className="mr-1 text-right"
+                            title={`Total movimentado em ${monthLabel}`}
+                          >
+                            <MoneyValue
+                              cents={category.monthly_total_cents}
+                              size="sm"
+                              tone={
+                                category.monthly_total_cents === 0
+                                  ? 'muted'
+                                  : activeTab === 'income'
+                                    ? 'income'
+                                    : 'expense'
+                              }
+                            />
+                          </div>
+                        )}
+
+                      <div className="flex shrink-0 items-center gap-1">
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleOpenCreateSub(category)}
-                          className={cn('text-xs', theme.text)}
+                          onClick={() =>
+                            navigate(
+                              `/analytics?tab=${activeTab === 'income' ? 'income' : 'expenses'}&categoryId=${category.id}`,
+                            )
+                          }
+                          title="Ver evolução em Gráficos"
+                          aria-label={`Ver evolução de ${category.name} em Gráficos`}
+                          className="text-xs text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
                         >
-                          <Plus className="h-3.5 w-3.5" />
-                          Subcategoria
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Evolução</span>
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => handleOpenEdit(category)}
-                        title="Editar categoria"
-                        aria-label={`Editar ${category.name}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => handleToggleArchive(category)}
-                        disabled={archiveMutation.isPending}
-                        title={category.is_archived ? 'Restaurar categoria' : 'Arquivar categoria'}
-                        aria-label={
-                          category.is_archived
-                            ? `Restaurar ${category.name}`
-                            : `Arquivar ${category.name}`
-                        }
-                      >
-                        {category.is_archived ? (
-                          <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Archive className="h-3.5 w-3.5" />
+                        {!category.is_archived && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenCreateSub(category)}
+                            className={cn('text-xs', theme.text)}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Subcategoria
+                          </Button>
                         )}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setDeleteTarget(category)}
-                        title="Excluir categoria"
-                        aria-label={`Excluir ${category.name}`}
-                        className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => handleOpenEdit(category)}
+                          title="Editar categoria"
+                          aria-label={`Editar ${category.name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => handleToggleArchive(category)}
+                          disabled={archiveMutation.isPending}
+                          title={category.is_archived ? 'Restaurar categoria' : 'Arquivar categoria'}
+                          aria-label={
+                            category.is_archived
+                              ? `Restaurar ${category.name}`
+                              : `Arquivar ${category.name}`
+                          }
+                        >
+                          {category.is_archived ? (
+                            <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Archive className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setDeleteTarget(category)}
+                          title="Excluir categoria"
+                          aria-label={`Excluir ${category.name}`}
+                          className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
 
@@ -468,45 +541,66 @@ export function CategoriesPage() {
                             )}
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => handleOpenEdit(sub)}
-                              title="Editar subcategoria"
-                              aria-label={`Editar ${sub.name}`}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => handleToggleArchive(sub)}
-                              disabled={archiveMutation.isPending}
-                              title={sub.is_archived ? 'Restaurar subcategoria' : 'Arquivar subcategoria'}
-                              aria-label={
-                                sub.is_archived ? `Restaurar ${sub.name}` : `Arquivar ${sub.name}`
-                              }
-                            >
-                              {sub.is_archived ? (
-                                <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <Archive className="h-3.5 w-3.5" />
+                          <div className="flex shrink-0 items-center gap-2">
+                            {sub.monthly_total_cents !== null &&
+                              sub.monthly_total_cents !== undefined && (
+                                <div
+                                  className="mr-1 text-right"
+                                  title={`Total movimentado em ${monthLabel}`}
+                                >
+                                  <MoneyValue
+                                    cents={sub.monthly_total_cents}
+                                    size="xs"
+                                    tone={
+                                      sub.monthly_total_cents === 0
+                                        ? 'muted'
+                                        : activeTab === 'income'
+                                          ? 'income'
+                                          : 'expense'
+                                    }
+                                  />
+                                </div>
                               )}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => setDeleteTarget(sub)}
-                              title="Excluir subcategoria"
-                              aria-label={`Excluir ${sub.name}`}
-                              className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={() => handleOpenEdit(sub)}
+                                title="Editar subcategoria"
+                                aria-label={`Editar ${sub.name}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={() => handleToggleArchive(sub)}
+                                disabled={archiveMutation.isPending}
+                                title={sub.is_archived ? 'Restaurar subcategoria' : 'Arquivar subcategoria'}
+                                aria-label={
+                                  sub.is_archived ? `Restaurar ${sub.name}` : `Arquivar ${sub.name}`
+                                }
+                              >
+                                {sub.is_archived ? (
+                                  <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Archive className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                onClick={() => setDeleteTarget(sub)}
+                                title="Excluir subcategoria"
+                                aria-label={`Excluir ${sub.name}`}
+                                className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       ))}

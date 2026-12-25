@@ -126,6 +126,23 @@ export interface BatchEffectiveIn {
   date_effective?: string | null;
 }
 
+export interface TransactionBatchUpdateIn {
+  transaction_ids: number[];
+  category_id?: number | null;
+  clear_category?: boolean;
+  add_tag_ids?: number[] | null;
+  ignore_in_totals?: boolean | null;
+}
+
+export interface TransactionBatchDeleteIn {
+  transaction_ids: number[];
+}
+
+export interface TransactionBatchResultOut {
+  affected_count: number;
+  transaction_ids: number[];
+}
+
 export interface TransactionsListParams {
   year?: number;
   month?: number;

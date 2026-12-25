@@ -80,8 +80,10 @@ export function AppShell() {
     setSearchQuery,
     transactionDrawerOpen,
     transactionDrawerType,
+    transactionDrawerAccountId,
     transactionDrawerCardId,
     transactionDrawerUseCard,
+    transactionDrawerDuplicateFrom,
     setTransactionDrawerOpen,
   } = useAppState();
   const { data: profiles } = useProfiles(false);
@@ -290,8 +292,10 @@ export function AppShell() {
           open={transactionDrawerOpen}
           onOpenChange={setTransactionDrawerOpen}
           initialType={transactionDrawerType}
+          defaultAccountId={transactionDrawerAccountId}
           defaultCardId={transactionDrawerCardId}
           initialUseCreditCard={transactionDrawerUseCard}
+          duplicateFrom={transactionDrawerDuplicateFrom}
         />
         <CommandPalette
           open={commandPaletteOpen}

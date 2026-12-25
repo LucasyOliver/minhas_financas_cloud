@@ -90,3 +90,25 @@ export function useAdjustAccountBalance() {
     },
   });
 }
+
+export function useReorderAccounts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      accountIds,
+      params,
+    }: {
+      accountIds: number[];
+      params?: {
+        year?: number;
+        month?: number;
+        include_archived?: boolean;
+        profile_id?: number;
+      };
+    }) => accountsApi.reorder(accountIds, params),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}

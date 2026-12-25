@@ -46,6 +46,7 @@ class AccountSummaryOut(Schema):
     include_in_balance: bool
     is_default: bool
     is_archived: bool
+    display_order: int = 0
     opening_balance_cents: int
     income_cents: int
     expense_cents: int
@@ -73,3 +74,7 @@ class AdjustBalanceIn(Schema):
     date: date
     description: str = Field(default='Ajuste de saldo', max_length=200)
     category_id: int | None = None
+
+
+class AccountReorderIn(Schema):
+    account_ids: list[int] = Field(..., min_length=1)

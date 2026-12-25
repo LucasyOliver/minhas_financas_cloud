@@ -112,3 +112,19 @@ export function useDeleteTag() {
     },
   });
 }
+
+export function useArchiveTag() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      isArchived,
+    }: {
+      id: number;
+      isArchived?: boolean | null;
+    }) => tagsApi.archive(id, isArchived),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tags'] });
+    },
+  });
+}

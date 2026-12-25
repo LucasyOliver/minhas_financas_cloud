@@ -38,6 +38,7 @@ export interface AccountSummaryOut {
   include_in_balance: boolean;
   is_default: boolean;
   is_archived: boolean;
+  display_order: number;
   opening_balance_cents: number;
   income_cents: number;
   expense_cents: number;
@@ -65,6 +66,10 @@ export interface AdjustBalanceIn {
   date: string;
   description?: string;
   category_id?: number | null;
+}
+
+export interface AccountReorderIn {
+  account_ids: number[];
 }
 
 export interface AccountsListParams {

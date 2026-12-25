@@ -144,6 +144,19 @@ def query_report(
     )
 
 
+@reports_router.post('/export')
+def export_report(
+    request: HttpRequest,
+    payload: ReportFilterIn,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.export_report_csv(
+        profile_id=resolved_profile_id,
+        payload=payload,
+    )
+
+
 @reports_router.get('/saved-filters', response=list[SavedFilterOut])
 def list_saved_filters(
     request: HttpRequest,

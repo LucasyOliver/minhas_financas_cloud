@@ -2,6 +2,7 @@ import { apiRequest } from '@/api/client';
 import type {
   AccountIn,
   AccountPatchIn,
+  AccountReorderIn,
   AccountSummaryOut,
   AccountsListOut,
   AccountsListParams,
@@ -49,4 +50,26 @@ export const accountsApi = {
       method: 'POST',
       body: payload,
     }),
+
+  reorder: (
+    accountIds: number[],
+    params?: {
+      year?: number;
+      month?: number;
+      include_archived?: boolean;
+      profile_id?: number;
+    },
+  ) => {
+    const payload: AccountReorderIn = { account_ids: accountIds };
+    return apiRequest<AccountSummaryOut[]>('/accounts/reorder', {
+      method: 'PATCH',
+      params: {
+        year: params?.year,
+        month: params?.month,
+        include_archived: params?.include_archived,
+        profile_id: params?.profile_id,
+      },
+      body: payload,
+    });
+  },
 };

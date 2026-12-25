@@ -9,8 +9,11 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Download,
+  GitCompareArrows,
   List,
   PieChart as PieChartIcon,
+  Printer,
   RotateCcw,
   SlidersHorizontal,
   TrendingUp,
@@ -35,12 +38,15 @@ import {
   YAxis,
 } from 'recharts';
 
+import { reportsApi } from '@/api/reports';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
+import { formatMoneyMasked, MoneyValue, type MoneyTone } from '@/components/shared/MoneyValue';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
+import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, SubCard } from '@/components/ui/card';
+import { Switch } from '@/components/ui/form-controls';
 import { useReportQuery } from '@/hooks/useReports';
 import { formatPercentBR } from '@/lib/currency';
 import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
@@ -110,7 +116,43 @@ function buildDefaultFilter(year: number, month: number): ReportFilterIn {
     account_ids: [],
     credit_card_ids: [],
     debit_only: false,
+    compare_previous_period: false,
   };
+}
+
+function resolveDeltaTone(deltaCents: number, reportType: ReportType): MoneyTone {
+  if (deltaCents === 0) return 'muted';
+  if (reportType === 'expense') {
+    return deltaCents > 0 ? 'expense' : 'income';
+  }
+  return deltaCents > 0 ? 'income' : 'expense';
+}
+
+function formatDeltaPercent(
+  deltaPercent: number | null | undefined,
+  hidePercent: boolean,
+): string {
+  if (hidePercent) return '••%';
+  if (deltaPercent === null || deltaPercent === undefined || !Number.isFinite(deltaPercent)) {
+    return '—';
+  }
+  const sign = deltaPercent > 0 ? '+' : '';
+  return `${sign}${formatPercentBR(deltaPercent)}`;
+}
+
+function getDeltaBadgeClass(
+  deltaCents: number,
+  reportType: ReportType,
+  hidePercent: boolean,
+): string {
+  if (hidePercent || deltaCents === 0) {
+    return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+  }
+  const isFavorable =
+    reportType === 'expense' ? deltaCents < 0 : deltaCents > 0;
+  return isFavorable
+    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+    : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300';
 }
 
 function formatISODateBR(iso: string | null): string {
@@ -251,34 +293,65 @@ function renderDonutLabel({
 export function ReportDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { year, month, privacyMode, showPercentagesInPrivacy } = useAppState();
   const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const routeState = location.state as { filter?: ReportFilterIn } | null;
 
-  const activeFilter = React.useMemo<ReportFilterIn>(() => {
+  const baseFilter = React.useMemo<ReportFilterIn>(() => {
     if (routeState?.filter) {
       return routeState.filter;
     }
     return buildDefaultFilter(year, month);
   }, [month, routeState?.filter, year]);
 
+  const [comparePrevious, setComparePrevious] = React.useState<boolean>(() =>
+    Boolean(baseFilter.compare_previous_period),
+  );
+  const [exportingCsv, setExportingCsv] = React.useState<boolean>(false);
   const [viewMode, setViewMode] = React.useState<DetailViewMode>(() =>
-    getInitialViewMode(activeFilter),
+    getInitialViewMode(baseFilter),
   );
   const [barOrientation, setBarOrientation] = React.useState<BarOrientation>(() =>
-    getInitialBarOrientation(activeFilter),
+    getInitialBarOrientation(baseFilter),
   );
   const [selectedGroupKey, setSelectedGroupKey] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    setViewMode(getInitialViewMode(activeFilter));
-    setBarOrientation(getInitialBarOrientation(activeFilter));
+    setComparePrevious(Boolean(baseFilter.compare_previous_period));
+    setViewMode(getInitialViewMode(baseFilter));
+    setBarOrientation(getInitialBarOrientation(baseFilter));
     setSelectedGroupKey(null);
-  }, [activeFilter]);
+  }, [baseFilter]);
+
+  const activeFilter = React.useMemo<ReportFilterIn>(
+    () => ({
+      ...baseFilter,
+      compare_previous_period: comparePrevious,
+    }),
+    [baseFilter, comparePrevious],
+  );
 
   const reportQuery = useReportQuery(activeFilter);
   const data = reportQuery.data;
+
+  const handleExportCsv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      await reportsApi.exportCsv(activeFilter);
+      toast.success('Relatório exportado em CSV.');
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível exportar o relatório em CSV.';
+      toast.error('Erro ao exportar CSV', msg);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   const chartGroups = React.useMemo(() => {
     return (data?.groups ?? []).map((group, idx) => ({
@@ -370,7 +443,7 @@ export function ReportDetailPage() {
             onClick={handleBack}
             aria-label="Voltar"
             title="Voltar"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
+            className="no-print flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -405,8 +478,22 @@ export function ReportDetailPage() {
           </div>
         </div>
 
-        {/* Right: View Switcher Buttons (Donut, Barras, Lista, Evolução, Editar filtros) */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right: Compare toggle, View Switcher, Export CSV, Print, Editar filtros */}
+        <div className="no-print flex flex-wrap items-center gap-2">
+          <label
+            htmlFor="report-detail-compare-toggle"
+            className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-subcard)] px-3 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none"
+            title="Comparar com período anterior equivalente"
+          >
+            <GitCompareArrows className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            <span>Modo comparativo</span>
+            <Switch
+              id="report-detail-compare-toggle"
+              checked={comparePrevious}
+              onCheckedChange={setComparePrevious}
+            />
+          </label>
+
           <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
             <button
               type="button"
@@ -476,6 +563,30 @@ export function ReportDetailPage() {
           </div>
 
           <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportingCsv || reportQuery.isLoading}
+            onClick={() => void handleExportCsv()}
+            title="Exportar lançamentos filtrados em CSV"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exportingCsv ? 'Exportando...' : 'Exportar CSV'}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={reportQuery.isLoading}
+            onClick={() => window.print()}
+            title="Imprimir relatório"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Imprimir
+          </Button>
+
+          <Button
             variant="outline"
             size="sm"
             onClick={() =>
@@ -487,6 +598,105 @@ export function ReportDetailPage() {
           </Button>
         </div>
       </div>
+
+      {/* Comparative Summary Strip */}
+      {!reportQuery.isLoading && data?.comparison && (
+        <Card className="p-3.5 print-avoid-break">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                <GitCompareArrows className="h-3.5 w-3.5 text-blue-500" />
+                Período anterior
+              </span>
+              <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatISODateBR(data.comparison.previous_date_start)} –{' '}
+                {formatISODateBR(data.comparison.previous_date_end)}
+              </span>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Base comparativa equivalente
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Total anterior
+              </span>
+              <MoneyValue
+                cents={data.comparison.previous_total_cents}
+                size="lg"
+                tone="muted"
+              />
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Atual:{' '}
+                <MoneyValue
+                  cents={data.total_cents}
+                  size="xs"
+                  tone="default"
+                  className="text-[11px]"
+                />
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Diferença (Δ)
+              </span>
+              <MoneyValue
+                cents={data.comparison.delta_cents}
+                signed
+                size="lg"
+                tone={
+                  hidePercent
+                    ? 'muted'
+                    : resolveDeltaTone(
+                        data.comparison.delta_cents,
+                        activeFilter.report_type,
+                      )
+                }
+              />
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {hidePercent
+                  ? 'Variação oculta no modo privado'
+                  : data.comparison.delta_cents === 0
+                    ? 'Sem variação no período'
+                    : data.comparison.delta_cents > 0
+                      ? 'Acima do período anterior'
+                      : 'Abaixo do período anterior'}
+              </span>
+            </SubCard>
+
+            <SubCard className="flex flex-col justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Variação (Δ %)
+              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-lg px-2.5 py-1 text-base font-bold tabular-nums',
+                    getDeltaBadgeClass(
+                      data.comparison.delta_cents,
+                      activeFilter.report_type,
+                      hidePercent,
+                    ),
+                  )}
+                >
+                  {formatDeltaPercent(
+                    data.comparison.delta_percent,
+                    hidePercent,
+                  )}
+                </span>
+              </div>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {hidePercent
+                  ? 'Percentual oculto no modo privado'
+                  : data.comparison.delta_percent === null
+                    ? 'Sem base anterior para %'
+                    : 'Variação percentual relativa'}
+              </span>
+            </SubCard>
+          </div>
+        </Card>
+      )}
 
       {/* Error State */}
       {reportQuery.isError && (
@@ -545,7 +755,9 @@ export function ReportDetailPage() {
           <Card className="overflow-hidden lg:col-span-4">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
               <span>{GROUP_HEADER_LABELS[activeFilter.group_by]}</span>
-              <span>Total</span>
+              <span>
+                {data.comparison ? 'Total · Anterior / Variação' : 'Total'}
+              </span>
             </div>
 
             {chartGroups.length === 0 ? (
@@ -635,12 +847,49 @@ export function ReportDetailPage() {
                         </div>
                       </div>
 
-                      <MoneyValue
-                        cents={group.total_cents}
-                        size="sm"
-                        tone="default"
-                        className="shrink-0"
-                      />
+                      <div className="shrink-0 text-right">
+                        <MoneyValue
+                          cents={group.total_cents}
+                          size="sm"
+                          tone="default"
+                        />
+                        {data.comparison &&
+                          group.previous_total_cents !== null &&
+                          group.previous_total_cents !== undefined && (
+                            <div className="mt-1 flex flex-col items-end gap-0.5 text-[11px]">
+                              <span className="inline-flex items-baseline gap-1 text-[var(--text-secondary)]">
+                                <span>Ant.:</span>
+                                <MoneyValue
+                                  cents={group.previous_total_cents}
+                                  size="xs"
+                                  tone="muted"
+                                  className="text-[11px]"
+                                />
+                              </span>
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-full px-1.5 py-0.25 text-[10px] font-semibold tabular-nums',
+                                  getDeltaBadgeClass(
+                                    group.delta_cents ?? 0,
+                                    activeFilter.report_type,
+                                    hidePercent,
+                                  ),
+                                )}
+                              >
+                                <MoneyValue
+                                  cents={group.delta_cents ?? 0}
+                                  signed
+                                  size="xs"
+                                  tone="inherit"
+                                  className="text-[10px]"
+                                />
+                                <span>
+                                  ({formatDeltaPercent(group.delta_percent, hidePercent)})
+                                </span>
+                              </span>
+                            </div>
+                          )}
+                      </div>
                     </button>
                   );
                 })}
@@ -736,7 +985,7 @@ export function ReportDetailPage() {
               {/* MODE 1: BARS (Vertical | Horizontal segmented switcher faithful to desktop6.png) */}
               {viewMode === 'bars' && (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
+                  <div className="no-print grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subcard)] p-1">
                     <button
                       type="button"
                       onClick={() => setBarOrientation('vertical')}
@@ -829,6 +1078,17 @@ export function ReportDetailPage() {
                                       ? 'lançamento'
                                       : 'lançamentos'}
                                   </p>
+                                  {row.previous_total_cents !== null &&
+                                    row.previous_total_cents !== undefined && (
+                                      <p className="mt-1 border-t border-slate-100 pt-1 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                                        Anterior:{' '}
+                                        {formatMoneyMasked(
+                                          row.previous_total_cents,
+                                          privacyMode,
+                                        )}{' '}
+                                        ({formatDeltaPercent(row.delta_percent, hidePercent)})
+                                      </p>
+                                    )}
                                 </div>
                               );
                             }}
@@ -917,6 +1177,17 @@ export function ReportDetailPage() {
                                       : formatPercentBR(row.percent)}
                                     )
                                   </p>
+                                  {row.previous_total_cents !== null &&
+                                    row.previous_total_cents !== undefined && (
+                                      <p className="mt-1 border-t border-slate-100 pt-1 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                                        Anterior:{' '}
+                                        {formatMoneyMasked(
+                                          row.previous_total_cents,
+                                          privacyMode,
+                                        )}{' '}
+                                        ({formatDeltaPercent(row.delta_percent, hidePercent)})
+                                      </p>
+                                    )}
                                 </div>
                               );
                             }}
@@ -1027,6 +1298,17 @@ export function ReportDetailPage() {
                                       : formatPercentBR(row.sharePercent)}
                                     )
                                   </p>
+                                  {row.previous_total_cents !== null &&
+                                    row.previous_total_cents !== undefined && (
+                                      <p className="mt-1 border-t border-slate-100 pt-1 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                                        Anterior:{' '}
+                                        {formatMoneyMasked(
+                                          row.previous_total_cents,
+                                          privacyMode,
+                                        )}{' '}
+                                        ({formatDeltaPercent(row.delta_percent, hidePercent)})
+                                      </p>
+                                    )}
                                 </div>
                               );
                             }}

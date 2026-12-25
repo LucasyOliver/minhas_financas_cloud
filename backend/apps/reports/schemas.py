@@ -356,6 +356,7 @@ class ReportFilterIn(Schema):
     account_ids: list[int] = Field(default_factory=list)
     credit_card_ids: list[int] = Field(default_factory=list)
     debit_only: bool = False
+    compare_previous_period: bool = False
 
 
 class ReportGroupItemOut(Schema):
@@ -366,6 +367,17 @@ class ReportGroupItemOut(Schema):
     total_cents: int
     percent: float
     transaction_count: int
+    previous_total_cents: int | None = None
+    delta_cents: int | None = None
+    delta_percent: float | None = None
+
+
+class ReportComparisonOut(Schema):
+    previous_date_start: date
+    previous_date_end: date
+    previous_total_cents: int
+    delta_cents: int
+    delta_percent: float | None = None
 
 
 class ReportSeriesPointOut(Schema):
@@ -384,6 +396,7 @@ class ReportQueryOut(Schema):
     groups: list[ReportGroupItemOut]
     series: list[ReportSeriesPointOut]
     transactions: list[TransactionOut]
+    comparison: ReportComparisonOut | None = None
 
 
 class SavedFilterIn(Schema):

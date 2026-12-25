@@ -306,6 +306,7 @@ export interface ReportFilterIn {
   account_ids: number[];
   credit_card_ids: number[];
   debit_only: boolean;
+  compare_previous_period?: boolean;
 }
 
 export interface ReportGroupItemOut {
@@ -316,6 +317,17 @@ export interface ReportGroupItemOut {
   total_cents: number;
   percent: number;
   transaction_count: number;
+  previous_total_cents?: number | null;
+  delta_cents?: number | null;
+  delta_percent?: number | null;
+}
+
+export interface ReportComparisonOut {
+  previous_date_start: string;
+  previous_date_end: string;
+  previous_total_cents: number;
+  delta_cents: number;
+  delta_percent: number | null;
 }
 
 export interface ReportSeriesPointOut {
@@ -334,6 +346,7 @@ export interface ReportQueryOut {
   groups: ReportGroupItemOut[];
   series: ReportSeriesPointOut[];
   transactions: TransactionOut[];
+  comparison?: ReportComparisonOut | null;
 }
 
 export interface SavedFilterIn {
