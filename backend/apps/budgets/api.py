@@ -21,6 +21,8 @@ def list_budgets(
     year: int | None = None,
     month: int | None = None,
     budget_type: BudgetTypeLiteral | None = None,
+    include_archived: bool = False,
+    include_pending: bool = True,
     profile_id: int | None = None,
 ):
     resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
@@ -29,6 +31,8 @@ def list_budgets(
         year=year,
         month=month,
         budget_type=budget_type,
+        include_archived=include_archived,
+        include_pending=include_pending,
     )
 
 
@@ -83,6 +87,23 @@ def archive_budget(
         profile_id=resolved_profile_id,
         budget_id=budget_id,
         payload=payload,
+        year=year,
+        month=month,
+    )
+
+
+@router.post('/{budget_id}/restore', response=BudgetEvaluatedOut)
+def restore_budget(
+    request: HttpRequest,
+    budget_id: int,
+    year: int | None = None,
+    month: int | None = None,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.restore_budget(
+        profile_id=resolved_profile_id,
+        budget_id=budget_id,
         year=year,
         month=month,
     )

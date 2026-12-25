@@ -24,10 +24,27 @@ except ImportError:
         category_id: int | None
         category_icon: str | None
         category_color: str | None
+        color: str = ''
+        icon: str = ''
+        effective_color: str = '#2563EB'
+        effective_icon: str = 'piggy-bank'
         period_type: Literal['monthly', 'custom']
+        start_month: str | None = None
+        custom_start_date: date | None = None
+        custom_end_date: date | None = None
         date_reference: DateReference
         alert_threshold_percent: int
+        alert_enabled: bool = True
+        alert_triggered: bool = False
         include_in_forecast: bool
+        show_on_dashboard: bool = True
+        is_percentage_of_income: bool = False
+        percentage_of_income_bps: int | None = None
+        income_base_cents: int | None = None
+        include_ignored_transactions: bool = False
+        ignore_in_breakdown: bool = False
+        is_archived: bool = False
+        archived_from_month: str | None = None
         tag_ids: list[int]
         credit_card_ids: list[int]
         limit_cents: int

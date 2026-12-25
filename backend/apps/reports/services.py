@@ -423,6 +423,7 @@ def _evaluate_all_budgets(
     profile_id: int,
     year: int,
     month: int,
+    include_pending: bool = True,
 ) -> tuple[list[BudgetEvaluatedOut], float | None]:
     if not django_apps.is_installed('apps.budgets'):
         return [], _compute_today_marker_percent(year, month)
@@ -438,6 +439,7 @@ def _evaluate_all_budgets(
             year=year,
             month=month,
             budget_type=None,
+            include_pending=include_pending,
         )
     except OperationalError:
         return [], _compute_today_marker_percent(year, month)
@@ -454,7 +456,7 @@ def _compute_budgets_forecast_impact(
     mode = balance_config.budget_forecast_mode
 
     for item in all_budgets:
-        if not item.include_in_forecast:
+        if not item.include_in_forecast or item.ignore_in_breakdown:
             continue
         if mode == 'total_marked':
             contribution = max(0, item.limit_cents)
@@ -1033,6 +1035,7 @@ def get_balance_breakdown(
             profile_id=profile_id,
             year=resolved_year,
             month=resolved_month,
+            include_pending=include_pending,
         )
         (
             forecast_budgets_income_cents,
@@ -1218,9 +1221,12 @@ def get_dashboard(
         profile_id=profile_id,
         year=resolved_year,
         month=resolved_month,
+        include_pending=include_pending,
     )
     budgets_items = [
-        item for item in all_budgets_items if item.budget_type == 'expense'
+        item
+        for item in all_budgets_items
+        if item.budget_type == 'expense' and item.show_on_dashboard
     ]
     _, _, forecast_budgets_impact_cents = _compute_budgets_forecast_impact(
         all_budgets_items,

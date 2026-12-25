@@ -5,26 +5,39 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  BellOff,
   Check,
   CreditCard,
+  EyeOff,
   List,
   Pencil,
   Percent,
   Plus,
+  RotateCcw,
   Tag,
   X,
 } from 'lucide-react';
 
+import {
+  BudgetProgressBar,
+  formatBudgetPercentLabel,
+} from '@/components/budgets/BudgetProgressBar';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { MoneyValue } from '@/components/shared/MoneyValue';
+import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { PageHeaderAccent } from '@/components/shared/PageHeaderAccent';
+import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, SubCard } from '@/components/ui/card';
-import { useArchiveBudget, useBudgets } from '@/hooks/useBudgets';
+import { Label, Switch } from '@/components/ui/form-controls';
+import {
+  useArchiveBudget,
+  useBudgets,
+  useRestoreBudget,
+} from '@/hooks/useBudgets';
 import { useCards } from '@/hooks/useCards';
 import { useTags } from '@/hooks/useCategories';
-import { MONTH_NAMES_PT } from '@/lib/currency';
+import { formatPercentBR, MONTH_NAMES_PT } from '@/lib/currency';
 import { type DomainKey, getDomainTheme } from '@/lib/domainTheme';
 import { cn } from '@/lib/utils';
 import { BudgetFormDialog } from '@/pages/Budgets/BudgetFormDialog';
@@ -33,32 +46,34 @@ import { useAppState } from '@/stores/appStore';
 import type { BudgetEvaluatedOut, BudgetType } from '@/types/budgets';
 import { ApiError } from '@/types/common';
 
-function formatPercentLabel(value: number): string {
-  if (!Number.isFinite(value)) return '0%';
-  const rounded = Math.round(value * 10) / 10;
-  if (Number.isInteger(rounded)) {
-    return `${rounded}%`;
-  }
-  return `${rounded.toFixed(1).replace('.', ',')}%`;
-}
-
-function getProgressBarColor(budget: BudgetEvaluatedOut): string {
-  if (budget.alert_status === 'exceeded') return '#EF4444';
-  if (budget.alert_status === 'warning') return '#F59E0B';
-  if (budget.category_color) return budget.category_color;
-  return '#10B981';
-}
-
 function formatYearMonth(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function formatYearMonthBR(yearMonth: string | null): string | null {
+  if (!yearMonth) return null;
+  const parts = yearMonth.split('-');
+  if (parts.length !== 2) return yearMonth;
+  return `${parts[1]}/${parts[0]}`;
 }
 
 export function BudgetsPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { year, month, searchQuery, setSearchQuery } = useAppState();
+  const {
+    year,
+    month,
+    searchQuery,
+    setSearchQuery,
+    privacyMode,
+    showPercentagesInPrivacy,
+  } = useAppState();
+  const { toast } = useToast();
+
+  const hidePercent = privacyMode && !showPercentagesInPrivacy;
 
   const [activeTab, setActiveTab] = React.useState<BudgetType>('expense');
+  const [showArchived, setShowArchived] = React.useState(false);
   const [sortDir, setSortDir] = React.useState<'asc' | 'desc'>('asc');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingBudget, setEditingBudget] =
@@ -66,6 +81,7 @@ export function BudgetsPage() {
   const [confirmArchiveId, setConfirmArchiveId] = React.useState<number | null>(
     null,
   );
+  const [restoringId, setRestoringId] = React.useState<number | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -82,6 +98,7 @@ export function BudgetsPage() {
     year,
     month,
     budget_type: activeTab,
+    includeArchived: showArchived,
   });
 
   const { data: tags = [] } = useTags(false);
@@ -92,6 +109,7 @@ export function BudgetsPage() {
   });
 
   const archiveMutation = useArchiveBudget();
+  const restoreMutation = useRestoreBudget();
 
   const tagMap = React.useMemo(
     () => new Map(tags.map((t) => [t.id, t.name])),
@@ -114,6 +132,7 @@ export function BudgetsPage() {
       : rawItems;
 
     return [...filtered].sort((a, b) => {
+      if (a.is_archived !== b.is_archived) return a.is_archived ? 1 : -1;
       if (a.scope === 'general' && b.scope !== 'general') return -1;
       if (b.scope === 'general' && a.scope !== 'general') return 1;
       const cmp = a.name.localeCompare(b.name, 'pt-BR', {
@@ -135,8 +154,9 @@ export function BudgetsPage() {
   const incomeTheme = getDomainTheme('income');
 
   const summaryMetrics = React.useMemo(() => {
-    if (sortedItems.length === 0) return null;
-    const generalBudget = sortedItems.find((b) => b.scope === 'general');
+    const activeItems = sortedItems.filter((item) => !item.is_archived);
+    if (activeItems.length === 0) return null;
+    const generalBudget = activeItems.find((b) => b.scope === 'general');
     if (generalBudget) {
       return {
         isGeneral: true,
@@ -149,12 +169,14 @@ export function BudgetsPage() {
       };
     }
 
-    const totals = sortedItems.reduce(
+    const totals = activeItems.reduce(
       (acc, item) => ({
         limitCents: acc.limitCents + item.limit_cents,
         spentTotalCents: acc.spentTotalCents + item.spent_total_cents,
-        spentEffectiveCents: acc.spentEffectiveCents + item.spent_effective_cents,
-        currentBalanceCents: acc.currentBalanceCents + item.current_balance_cents,
+        spentEffectiveCents:
+          acc.spentEffectiveCents + item.spent_effective_cents,
+        currentBalanceCents:
+          acc.currentBalanceCents + item.current_balance_cents,
         projectedBalanceCents:
           acc.projectedBalanceCents + item.projected_balance_cents,
       }),
@@ -199,14 +221,41 @@ export function BudgetsPage() {
       await archiveMutation.mutateAsync({
         id: budget.id,
         payload: { archived_from_month: currentYearMonth },
+        params: { year, month },
       });
       setConfirmArchiveId(null);
+      toast.success(
+        'Orçamento arquivado',
+        `"${budget.name}" foi arquivado a partir de ${currentMonthBR}.`,
+      );
     } catch (err) {
-      if (err instanceof ApiError) {
-        setActionError(err.message);
-      } else {
-        setActionError('Não foi possível arquivar o orçamento.');
-      }
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível arquivar o orçamento.';
+      setActionError(msg);
+      toast.error('Erro ao arquivar', msg);
+    }
+  };
+
+  const handleRestore = async (budget: BudgetEvaluatedOut) => {
+    setActionError(null);
+    setRestoringId(budget.id);
+    try {
+      await restoreMutation.mutateAsync({ id: budget.id, year, month });
+      toast.success(
+        'Orçamento restaurado',
+        `"${budget.name}" voltou a ficar ativo.`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível restaurar o orçamento.';
+      setActionError(msg);
+      toast.error('Erro ao restaurar', msg);
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -270,6 +319,20 @@ export function BudgetsPage() {
             </Badge>
           )}
 
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 py-1.5">
+            <Switch
+              id="toggle-archived-budgets"
+              checked={showArchived}
+              onCheckedChange={setShowArchived}
+            />
+            <Label
+              htmlFor="toggle-archived-budgets"
+              className="cursor-pointer select-none text-xs text-slate-600 dark:text-slate-300"
+            >
+              Mostrar arquivados
+            </Label>
+          </div>
+
           <Button onClick={handleCreate} className={theme.cta}>
             <Plus className="h-4 w-4" />
             Novo orçamento
@@ -283,9 +346,7 @@ export function BudgetsPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <SubCard className="flex flex-col justify-between gap-1">
               <span className="text-xs font-medium text-[var(--text-secondary)]">
-                {summaryMetrics.isGeneral
-                  ? 'Limite geral'
-                  : 'Limite somado'}
+                {summaryMetrics.isGeneral ? 'Limite geral' : 'Limite somado'}
               </span>
               <MoneyValue
                 cents={summaryMetrics.limitCents}
@@ -293,13 +354,18 @@ export function BudgetsPage() {
                 tone="default"
               />
               <span className="text-[11px] tabular-nums text-[var(--text-secondary)]">
-                Utilização: {formatPercentLabel(summaryMetrics.utilizationPercent)}
+                Utilização:{' '}
+                {hidePercent
+                  ? '••%'
+                  : formatBudgetPercentLabel(summaryMetrics.utilizationPercent)}
               </span>
             </SubCard>
 
             <SubCard className="flex flex-col justify-between gap-1">
               <span className="text-xs font-medium text-[var(--text-secondary)]">
-                {activeTab === 'expense' ? 'Gasto no período' : 'Recebido no período'}
+                {activeTab === 'expense'
+                  ? 'Gasto no período'
+                  : 'Recebido no período'}
               </span>
               <MoneyValue
                 cents={summaryMetrics.spentTotalCents}
@@ -446,7 +512,7 @@ export function BudgetsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] border-collapse text-sm">
+            <table className="w-full min-w-[960px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-400">
                   <th className="px-5 py-3.5 text-left font-medium">
@@ -474,13 +540,13 @@ export function BudgetsPage() {
                   <th className="px-4 py-3.5 text-right font-medium">
                     Saldo atual
                   </th>
-                  <th className="w-[240px] px-5 py-3.5 text-center font-medium">
+                  <th className="w-[260px] px-5 py-3.5 text-center font-medium">
                     <div className="inline-flex items-center gap-2">
                       <span>Utilização</span>
                       {todayMarkerPercent !== null && (
                         <span
                           className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                          title={`Posição atual no mês: ${formatPercentLabel(todayMarkerPercent)}`}
+                          title={`Posição atual no mês: ${formatBudgetPercentLabel(todayMarkerPercent)}`}
                         >
                           <span className="h-2.5 border-l border-dashed border-slate-600 dark:border-slate-300" />
                           Hoje
@@ -515,7 +581,7 @@ export function BudgetsPage() {
                         <div className="ml-auto h-4 w-20 rounded bg-slate-100 dark:bg-slate-800/70" />
                       </td>
                       <td className="px-5 py-4">
-                        <div className="mx-auto h-2.5 w-44 rounded-full bg-slate-100 dark:bg-slate-800/70" />
+                        <div className="mx-auto h-6 w-48 rounded-full bg-slate-100 dark:bg-slate-800/70" />
                       </td>
                       <td className="px-4 py-4 text-right">
                         <div className="ml-auto h-4 w-20 rounded bg-slate-100 dark:bg-slate-800/70" />
@@ -557,101 +623,196 @@ export function BudgetsPage() {
                 ) : (
                   sortedItems.map((budget, index) => {
                     const isGeneral = budget.scope === 'general';
-                    const barColor = getProgressBarColor(budget);
-                    const clampedFillPercent = Math.min(
-                      100,
-                      Math.max(0, budget.utilization_percent),
-                    );
-                    const clampedTodayPercent =
-                      todayMarkerPercent !== null
-                        ? Math.min(100, Math.max(0, todayMarkerPercent))
-                        : null;
                     const hasExtraFilters =
                       budget.tag_ids.length > 0 ||
                       budget.credit_card_ids.length > 0;
                     const isConfirmingArchive = confirmArchiveId === budget.id;
                     const hasPendingDiff =
                       budget.spent_effective_cents !== budget.spent_total_cents;
+                    const archivedFromBR = formatYearMonthBR(
+                      budget.archived_from_month,
+                    );
 
-                    const iconBgColor = isGeneral
-                      ? budget.budget_type === 'expense'
-                        ? '#DC2626'
-                        : '#10B981'
-                      : budget.category_color ||
-                        (budget.budget_type === 'expense'
-                          ? '#F59E0B'
-                          : '#10B981');
+                    const effectiveColor =
+                      budget.effective_color ||
+                      budget.category_color ||
+                      (budget.budget_type === 'income'
+                        ? '#10B981'
+                        : '#2563EB');
+
+                    const effectiveIcon =
+                      budget.effective_icon ||
+                      budget.category_icon ||
+                      'piggy-bank';
+
+                    const pctOfIncomeLabel =
+                      budget.is_percentage_of_income &&
+                      budget.percentage_of_income_bps !== null
+                        ? formatPercentBR(budget.percentage_of_income_bps / 100)
+                        : null;
+
+                    const incomeBaseTooltip =
+                      budget.is_percentage_of_income &&
+                      budget.income_base_cents !== null
+                        ? `Meta de ${pctOfIncomeLabel ?? ''} sobre receitas do período (base: ${formatMoneyMasked(budget.income_base_cents, privacyMode)})`
+                        : 'Calculado automaticamente sobre as receitas do período';
+
+                    const hasFlagBadges =
+                      budget.period_type === 'custom' ||
+                      budget.is_percentage_of_income ||
+                      budget.include_in_forecast ||
+                      !budget.alert_enabled ||
+                      !budget.show_on_dashboard ||
+                      budget.include_ignored_transactions ||
+                      budget.ignore_in_breakdown;
 
                     return (
                       <tr
                         key={budget.id}
                         className={cn(
                           'group transition-colors',
-                          isGeneral
-                            ? 'bg-slate-50/80 hover:bg-slate-100/80 dark:bg-slate-800/40 dark:hover:bg-slate-800/70'
-                            : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/30',
+                          budget.is_archived
+                            ? 'bg-slate-50/60 opacity-75 hover:bg-slate-100/70 dark:bg-slate-900/40 dark:hover:bg-slate-800/40'
+                            : isGeneral
+                              ? 'bg-slate-50/80 hover:bg-slate-100/80 dark:bg-slate-800/40 dark:hover:bg-slate-800/70'
+                              : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/30',
                         )}
                       >
                         {/* Descrição */}
                         <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-start gap-3">
                             <div
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
-                              style={{ backgroundColor: iconBgColor }}
+                              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10"
+                              style={{ backgroundColor: effectiveColor }}
                             >
-                              {isGeneral ? (
-                                <Percent className="h-4 w-4" />
-                              ) : (
-                                <CategoryIcon
-                                  name={budget.category_icon || 'tag'}
-                                  className="h-4 w-4"
-                                />
-                              )}
+                              <CategoryIcon
+                                name={effectiveIcon}
+                                className="h-4 w-4"
+                              />
                             </div>
 
-                            <div className="flex min-w-0 flex-wrap items-center gap-2">
-                              <span
-                                className={cn(
-                                  'truncate text-slate-900 dark:text-slate-100',
-                                  isGeneral ? 'font-semibold' : 'font-medium',
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'truncate text-slate-900 dark:text-slate-100',
+                                    isGeneral ? 'font-semibold' : 'font-medium',
+                                  )}
+                                >
+                                  {budget.name}
+                                </span>
+
+                                {isGeneral && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="shrink-0 text-[10px]"
+                                  >
+                                    Geral
+                                  </Badge>
                                 )}
-                              >
-                                {budget.name}
-                              </span>
 
-                              {isGeneral && (
-                                <Badge
-                                  variant="secondary"
-                                  className="shrink-0 text-[10px]"
-                                >
-                                  Geral
-                                </Badge>
-                              )}
+                                {budget.is_archived && (
+                                  <Badge
+                                    variant="outline"
+                                    className="shrink-0 border-amber-300 bg-amber-50/80 text-[10px] font-medium text-amber-800 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-300"
+                                    title={
+                                      archivedFromBR
+                                        ? `Arquivado a partir de ${archivedFromBR}`
+                                        : 'Orçamento arquivado'
+                                    }
+                                  >
+                                    Arquivado
+                                  </Badge>
+                                )}
+                              </div>
 
-                              {budget.period_type === 'custom' && (
-                                <Badge
-                                  variant="outline"
-                                  className="shrink-0 text-[10px] font-normal text-slate-500 dark:text-slate-400"
-                                >
-                                  Customizado
-                                </Badge>
-                              )}
+                              {hasFlagBadges && (
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {budget.period_type === 'custom' && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 px-1.5 py-0 text-[10px] font-normal text-slate-500 dark:text-slate-400"
+                                    >
+                                      Personalizado
+                                    </Badge>
+                                  )}
 
-                              {budget.include_in_forecast && (
-                                <Badge
-                                  variant="outline"
-                                  className="shrink-0 border-blue-200 bg-blue-50/70 text-[10px] font-normal text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
-                                  title="Considerado no saldo previsto"
-                                >
-                                  Previsto
-                                </Badge>
+                                  {pctOfIncomeLabel && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 gap-1 border-indigo-200 bg-indigo-50/70 px-1.5 py-0 text-[10px] font-medium text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300"
+                                      title={incomeBaseTooltip}
+                                    >
+                                      {pctOfIncomeLabel} da receita
+                                    </Badge>
+                                  )}
+
+                                  {budget.include_in_forecast && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 border-blue-200 bg-blue-50/70 px-1.5 py-0 text-[10px] font-normal text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+                                      title="Considerado no saldo previsto"
+                                    >
+                                      No previsto
+                                    </Badge>
+                                  )}
+
+                                  {!budget.alert_enabled && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 gap-1 border-slate-200 bg-slate-100/80 px-1.5 py-0 text-[10px] font-normal text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                                      title="Alertas visuais silenciados para este orçamento"
+                                    >
+                                      <BellOff className="h-2.5 w-2.5" />
+                                      Alerta silenciado
+                                    </Badge>
+                                  )}
+
+                                  {!budget.show_on_dashboard && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 gap-1 border-slate-200 bg-slate-100/80 px-1.5 py-0 text-[10px] font-normal text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                                      title="Não exibido no card de Orçamentos do Dashboard"
+                                    >
+                                      <EyeOff className="h-2.5 w-2.5" />
+                                      Oculto no Resumo
+                                    </Badge>
+                                  )}
+
+                                  {budget.include_ignored_transactions && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 border-violet-200 bg-violet-50/70 px-1.5 py-0 text-[10px] font-normal text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-300"
+                                      title="Inclui lançamentos marcados com Ignorar nos totais"
+                                    >
+                                      Inclui ignoradas
+                                    </Badge>
+                                  )}
+
+                                  {budget.ignore_in_breakdown && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 border-slate-200 bg-slate-100/80 px-1.5 py-0 text-[10px] font-normal text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                                      title="Omitido do detalhamento/soma do saldo previsto"
+                                    >
+                                      Fora do detalhamento
+                                    </Badge>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </div>
                         </td>
 
                         {/* Orçamento */}
-                        <td className="px-4 py-3.5 text-right">
+                        <td
+                          className="px-4 py-3.5 text-right"
+                          title={
+                            budget.is_percentage_of_income
+                              ? incomeBaseTooltip
+                              : undefined
+                          }
+                        >
                           <MoneyValue
                             cents={budget.limit_cents}
                             size="sm"
@@ -697,50 +858,15 @@ export function BudgetsPage() {
                           />
                         </td>
 
-                        {/* Utilização (barra + marcador Hoje + %) */}
+                        {/* Utilização (barra pill-shaped + % dentro da trilha + marcador Hoje) */}
                         <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-2.5">
-                            <div
-                              className="relative h-2 flex-1 rounded-full"
-                              style={{ backgroundColor: `${barColor}24` }}
-                              title={`Utilização: ${formatPercentLabel(budget.utilization_percent)} (alerta em ${budget.alert_threshold_percent}%)`}
-                            >
-                              <div
-                                className="h-full rounded-full transition-all duration-300"
-                                style={{
-                                  width: `${clampedFillPercent}%`,
-                                  backgroundColor: barColor,
-                                }}
-                              />
-
-                              {clampedTodayPercent !== null && (
-                                <div
-                                  className="pointer-events-none absolute -top-1.5 -bottom-1.5 z-10 border-l-[1.5px] border-dashed border-slate-600/80 dark:border-slate-300/80"
-                                  style={{ left: `${clampedTodayPercent}%` }}
-                                  title={`Hoje (${formatPercentLabel(clampedTodayPercent)} do mês)`}
-                                >
-                                  {index === 0 && (
-                                    <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded bg-slate-700 px-1 py-px text-[9px] leading-none font-medium text-white shadow-xs dark:bg-slate-200 dark:text-slate-900">
-                                      Hoje
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            <span
-                              className={cn(
-                                'w-11 shrink-0 text-right text-xs font-medium tabular-nums',
-                                budget.alert_status === 'exceeded'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : budget.alert_status === 'warning'
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-slate-600 dark:text-slate-300',
-                              )}
-                            >
-                              {formatPercentLabel(budget.utilization_percent)}
-                            </span>
-                          </div>
+                          <BudgetProgressBar
+                            budget={budget}
+                            size="md"
+                            todayMarkerPercent={todayMarkerPercent}
+                            showTodayBadge={index === 0}
+                            hidePercent={hidePercent}
+                          />
                         </td>
 
                         {/* Saldo previsto */}
@@ -827,17 +953,36 @@ export function BudgetsPage() {
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
 
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => setConfirmArchiveId(budget.id)}
-                                disabled={archiveMutation.isPending}
-                                title={`Arquivar a partir de ${currentMonthBR}`}
-                                aria-label={`Arquivar ${budget.name}`}
-                              >
-                                <Archive className="h-3.5 w-3.5" />
-                              </Button>
+                              {budget.is_archived ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-900/60 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                                  onClick={() => handleRestore(budget)}
+                                  disabled={
+                                    restoreMutation.isPending &&
+                                    restoringId === budget.id
+                                  }
+                                  title="Restaurar orçamento arquivado"
+                                  aria-label={`Restaurar ${budget.name}`}
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Restaurar
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => setConfirmArchiveId(budget.id)}
+                                  disabled={archiveMutation.isPending}
+                                  title={`Arquivar a partir de ${currentMonthBR}`}
+                                  aria-label={`Arquivar ${budget.name}`}
+                                >
+                                  <Archive className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                             </div>
                           )}
                         </td>

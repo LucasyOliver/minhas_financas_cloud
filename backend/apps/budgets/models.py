@@ -62,6 +62,17 @@ class Budget(models.Model):
     )
     alert_threshold_percent = models.PositiveSmallIntegerField(default=80)
     include_in_forecast = models.BooleanField(default=False)
+    color = models.CharField(max_length=20, blank=True, default='')
+    icon = models.CharField(max_length=40, blank=True, default='')
+    alert_enabled = models.BooleanField(default=True)
+    show_on_dashboard = models.BooleanField(default=True)
+    is_percentage_of_income = models.BooleanField(default=False)
+    percentage_of_income_bps = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+    )
+    include_ignored_transactions = models.BooleanField(default=False)
+    ignore_in_breakdown = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
     archived_from_month = models.CharField(
         max_length=7,
@@ -93,6 +104,16 @@ class Budget(models.Model):
                     alert_threshold_percent__lte=100,
                 ),
                 name='ck_budget_alert_threshold_1_100',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(percentage_of_income_bps__isnull=True)
+                    | Q(
+                        percentage_of_income_bps__gte=1,
+                        percentage_of_income_bps__lte=10000,
+                    )
+                ),
+                name='ck_budget_pct_income_bps_1_10000',
             ),
             models.CheckConstraint(
                 condition=(

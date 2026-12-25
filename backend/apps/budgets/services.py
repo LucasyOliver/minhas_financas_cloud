@@ -4,7 +4,8 @@ from datetime import date
 
 from core.exceptions import DomainError
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import DateField, F, Q, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.budgets.models import (
@@ -27,10 +28,14 @@ from apps.budgets.schemas import (
 )
 from apps.cards.models import CreditCard
 from apps.categories.models import Category, Tag
+from apps.transactions.models import Transaction, TransactionType
 from apps.transactions.services import ensure_materialized
 
 MONTH_STR_RE = re.compile(r'^(\d{4})-(0[1-9]|1[0-2])$')
 CUSTOM_LIMIT_MONTH = '0000-00'
+DEFAULT_EXPENSE_COLOR = '#2563EB'
+DEFAULT_INCOME_COLOR = '#10B981'
+DEFAULT_BUDGET_ICON = 'piggy-bank'
 VALID_BUDGET_TYPES = frozenset({BudgetType.EXPENSE, BudgetType.INCOME})
 VALID_DATE_REFERENCES = frozenset(
     {
@@ -142,6 +147,60 @@ def _validate_date_reference(date_reference: str) -> str:
             status_code=400,
         )
     return date_reference
+
+
+def _validate_color(raw_color: str | None) -> str:
+    cleaned = raw_color.strip() if raw_color is not None else ''
+    if len(cleaned) > 20:
+        raise DomainError(
+            detail='A cor do orçamento deve ter no máximo 20 caracteres.',
+            code='INVALID_BUDGET_COLOR',
+            status_code=400,
+        )
+    return cleaned
+
+
+def _validate_icon(raw_icon: str | None) -> str:
+    cleaned = raw_icon.strip() if raw_icon is not None else ''
+    if len(cleaned) > 40:
+        raise DomainError(
+            detail='O ícone do orçamento deve ter no máximo 40 caracteres.',
+            code='INVALID_BUDGET_ICON',
+            status_code=400,
+        )
+    return cleaned
+
+
+def _validate_percentage_of_income(
+    is_percentage_of_income: bool,
+    percentage_of_income_bps: int | None,
+) -> int | None:
+    if is_percentage_of_income:
+        if percentage_of_income_bps is None or not (
+            1 <= percentage_of_income_bps <= 10000
+        ):
+            raise DomainError(
+                detail=(
+                    'O percentual das receitas deve estar entre 0,01% e '
+                    '100,00% (1 a 10000 bps).'
+                ),
+                code='INVALID_PERCENTAGE_OF_INCOME',
+                status_code=400,
+            )
+        return percentage_of_income_bps
+
+    if percentage_of_income_bps is not None and not (
+        1 <= percentage_of_income_bps <= 10000
+    ):
+        raise DomainError(
+            detail=(
+                'O percentual das receitas deve estar entre 0,01% e '
+                '100,00% (1 a 10000 bps).'
+            ),
+            code='INVALID_PERCENTAGE_OF_INCOME',
+            status_code=400,
+        )
+    return percentage_of_income_bps
 
 
 def _validate_scope_and_category(
@@ -348,7 +407,10 @@ def _aggregate_budget_spending(
         LEFT JOIN transactions t
             ON t.profile_id = b.profile_id
            AND t.type = b.budget_type
-           AND t.ignore_in_totals = FALSE
+           AND (
+               b.include_ignored_transactions = TRUE
+               OR t.ignore_in_totals = FALSE
+           )
            AND (
                CASE b.date_reference
                    WHEN 'transaction' THEN t.date_transaction
@@ -417,28 +479,116 @@ def _aggregate_budget_spending(
     return {int(row[0]): (int(row[1]), int(row[2])) for row in rows}
 
 
+def _budget_period_bounds(
+    budget: Budget,
+    month_start: date,
+    month_end: date,
+) -> tuple[date, date]:
+    if (
+        budget.period_type == BudgetPeriodType.CUSTOM
+        and budget.custom_start_date is not None
+        and budget.custom_end_date is not None
+    ):
+        return budget.custom_start_date, budget.custom_end_date
+    return month_start, month_end
+
+
+def _compute_income_base_cents(
+    profile_id: int,
+    date_start: date,
+    date_end: date,
+    date_reference: str = BudgetDateReference.DUE,
+    include_pending: bool = True,
+) -> int:
+    qs = Transaction.objects.filter(
+        profile_id=profile_id,
+        type=TransactionType.INCOME,
+        ignore_in_totals=False,
+    )
+    if not include_pending:
+        qs = qs.filter(is_effective=True)
+
+    if date_reference == BudgetDateReference.TRANSACTION:
+        qs = qs.annotate(ref_date=F('date_transaction'))
+    elif date_reference == BudgetDateReference.EFFECTIVE:
+        qs = qs.annotate(
+            ref_date=Coalesce(
+                'date_effective',
+                'date_due',
+                output_field=DateField(),
+            )
+        )
+    else:
+        qs = qs.annotate(ref_date=F('date_due'))
+
+    agg = qs.filter(
+        ref_date__gte=date_start,
+        ref_date__lte=date_end,
+    ).aggregate(total=Coalesce(Sum('amount_cents'), Value(0)))
+    return int(agg['total'])
+
+
+def _resolve_effective_color_and_icon(budget: Budget) -> tuple[str, str]:
+    category = budget.category
+    default_color = (
+        DEFAULT_INCOME_COLOR
+        if budget.budget_type == BudgetType.INCOME
+        else DEFAULT_EXPENSE_COLOR
+    )
+    effective_color = (
+        budget.color
+        or (category.color if category is not None and category.color else '')
+        or default_color
+    )
+    effective_icon = (
+        budget.icon
+        or (category.icon if category is not None and category.icon else '')
+        or DEFAULT_BUDGET_ICON
+    )
+    return effective_color, effective_icon
+
+
 def _compute_utilization_and_status(
     limit_cents: int,
     spent_total_cents: int,
     alert_threshold_percent: int,
-) -> tuple[float, BudgetAlertStatusLiteral]:
+    *,
+    alert_enabled: bool = True,
+    is_percentage_of_income: bool = False,
+) -> tuple[float, BudgetAlertStatusLiteral, bool]:
     if limit_cents > 0:
         utilization_percent = round((spent_total_cents / limit_cents) * 100, 1)
+    elif is_percentage_of_income:
+        utilization_percent = 0.0
     elif spent_total_cents > 0:
         utilization_percent = 100.0
     else:
         utilization_percent = 0.0
 
-    if (limit_cents > 0 and spent_total_cents > limit_cents) or (
-        limit_cents == 0 and spent_total_cents > 0
-    ):
+    if limit_cents > 0 and spent_total_cents > limit_cents:
         alert_status: BudgetAlertStatusLiteral = 'exceeded'
-    elif utilization_percent >= alert_threshold_percent:
+    elif (
+        not is_percentage_of_income
+        and limit_cents == 0
+        and spent_total_cents > 0
+    ):
+        alert_status = 'exceeded'
+    elif (
+        alert_enabled
+        and limit_cents > 0
+        and utilization_percent >= alert_threshold_percent
+    ):
         alert_status = 'warning'
     else:
         alert_status = 'ok'
 
-    return utilization_percent, alert_status
+    alert_triggered = bool(
+        alert_enabled
+        and limit_cents > 0
+        and utilization_percent >= alert_threshold_percent
+    )
+
+    return utilization_percent, alert_status, alert_triggered
 
 
 def _build_evaluated_out(
@@ -446,17 +596,38 @@ def _build_evaluated_out(
     target_month: str,
     spent_effective_cents: int,
     spent_total_cents: int,
+    income_base_cents: int | None = None,
 ) -> BudgetEvaluatedOut:
-    limit_cents = _resolve_effective_limit(budget, target_month)
+    if budget.is_percentage_of_income:
+        resolved_income_base = (
+            0 if income_base_cents is None else income_base_cents
+        )
+        if budget.percentage_of_income_bps and resolved_income_base > 0:
+            limit_cents = (
+                resolved_income_base * budget.percentage_of_income_bps + 5000
+            ) // 10000
+        else:
+            limit_cents = 0
+    else:
+        resolved_income_base = None
+        limit_cents = _resolve_effective_limit(budget, target_month)
+
     current_balance_cents = limit_cents - spent_effective_cents
     projected_balance_cents = limit_cents - spent_total_cents
-    utilization_percent, alert_status = _compute_utilization_and_status(
+    (
+        utilization_percent,
+        alert_status,
+        alert_triggered,
+    ) = _compute_utilization_and_status(
         limit_cents=limit_cents,
         spent_total_cents=spent_total_cents,
         alert_threshold_percent=budget.alert_threshold_percent,
+        alert_enabled=budget.alert_enabled,
+        is_percentage_of_income=budget.is_percentage_of_income,
     )
 
     category = budget.category
+    effective_color, effective_icon = _resolve_effective_color_and_icon(budget)
     tag_ids = sorted(bt.tag_id for bt in budget.budget_tags.all())
     credit_card_ids = sorted(
         bc.credit_card_id for bc in budget.budget_cards.all()
@@ -470,10 +641,27 @@ def _build_evaluated_out(
         category_id=budget.category_id,
         category_icon=category.icon if category is not None else None,
         category_color=category.color if category is not None else None,
+        color=budget.color,
+        icon=budget.icon,
+        effective_color=effective_color,
+        effective_icon=effective_icon,
         period_type=budget.period_type,
+        start_month=budget.start_month,
+        custom_start_date=budget.custom_start_date,
+        custom_end_date=budget.custom_end_date,
         date_reference=budget.date_reference,
         alert_threshold_percent=budget.alert_threshold_percent,
+        alert_enabled=budget.alert_enabled,
+        alert_triggered=alert_triggered,
         include_in_forecast=budget.include_in_forecast,
+        show_on_dashboard=budget.show_on_dashboard,
+        is_percentage_of_income=budget.is_percentage_of_income,
+        percentage_of_income_bps=budget.percentage_of_income_bps,
+        income_base_cents=resolved_income_base,
+        include_ignored_transactions=budget.include_ignored_transactions,
+        ignore_in_breakdown=budget.ignore_in_breakdown,
+        is_archived=budget.is_archived,
+        archived_from_month=budget.archived_from_month,
         tag_ids=tag_ids,
         credit_card_ids=credit_card_ids,
         limit_cents=limit_cents,
@@ -491,6 +679,7 @@ def _evaluate_single_budget(
     budget_id: int,
     year: int,
     month: int,
+    include_pending: bool = True,
 ) -> BudgetEvaluatedOut:
     budget = _get_budget_or_404(profile_id, budget_id)
     month_start, month_end = _month_bounds(year, month)
@@ -510,11 +699,26 @@ def _evaluate_single_budget(
         month_end=month_end,
     )
     spent_effective_cents, spent_total_cents = spending.get(budget.id, (0, 0))
+    income_base_cents: int | None = None
+    if budget.is_percentage_of_income:
+        date_start, date_end = _budget_period_bounds(
+            budget,
+            month_start,
+            month_end,
+        )
+        income_base_cents = _compute_income_base_cents(
+            profile_id=profile_id,
+            date_start=date_start,
+            date_end=date_end,
+            date_reference=budget.date_reference,
+            include_pending=include_pending,
+        )
     return _build_evaluated_out(
         budget=budget,
         target_month=_format_month(year, month),
         spent_effective_cents=spent_effective_cents,
         spent_total_cents=spent_total_cents,
+        income_base_cents=income_base_cents,
     )
 
 
@@ -531,6 +735,8 @@ def evaluate_budgets(
     year: int | None = None,
     month: int | None = None,
     budget_type: str | None = None,
+    include_archived: bool = False,
+    include_pending: bool = True,
 ) -> BudgetsListOut:
     resolved_year, resolved_month = _resolve_period(year, month)
     if budget_type is not None and budget_type not in VALID_BUDGET_TYPES:
@@ -547,21 +753,34 @@ def evaluate_budgets(
     if budget_type is not None:
         qs = qs.filter(budget_type=budget_type)
 
-    monthly_active_q = (
-        Q(period_type=BudgetPeriodType.MONTHLY)
-        & Q(start_month__lte=target_month)
-        & (
-            Q(is_archived=False, archived_from_month__isnull=True)
-            | Q(archived_from_month__gt=target_month)
+    if include_archived:
+        monthly_q = Q(period_type=BudgetPeriodType.MONTHLY) & (
+            Q(is_archived=True) | Q(start_month__lte=target_month)
         )
-    )
-    custom_active_q = Q(
-        period_type=BudgetPeriodType.CUSTOM,
-        is_archived=False,
-        custom_start_date__lte=month_end,
-        custom_end_date__gte=month_start,
-    )
-    budgets = list(qs.filter(monthly_active_q | custom_active_q))
+        custom_q = Q(period_type=BudgetPeriodType.CUSTOM) & (
+            Q(is_archived=True)
+            | Q(
+                custom_start_date__lte=month_end,
+                custom_end_date__gte=month_start,
+            )
+        )
+        budgets = list(qs.filter(monthly_q | custom_q))
+    else:
+        monthly_active_q = (
+            Q(period_type=BudgetPeriodType.MONTHLY)
+            & Q(start_month__lte=target_month)
+            & (
+                Q(is_archived=False, archived_from_month__isnull=True)
+                | Q(archived_from_month__gt=target_month)
+            )
+        )
+        custom_active_q = Q(
+            period_type=BudgetPeriodType.CUSTOM,
+            is_archived=False,
+            custom_start_date__lte=month_end,
+            custom_end_date__gte=month_start,
+        )
+        budgets = list(qs.filter(monthly_active_q | custom_active_q))
 
     materialize_until = month_end
     for budget in budgets:
@@ -580,15 +799,38 @@ def evaluate_budgets(
         month_end=month_end,
     )
 
-    items = [
-        _build_evaluated_out(
-            budget=budget,
-            target_month=target_month,
-            spent_effective_cents=spending_by_budget.get(budget.id, (0, 0))[0],
-            spent_total_cents=spending_by_budget.get(budget.id, (0, 0))[1],
+    income_base_cache: dict[tuple[date, date, str], int] = {}
+    items: list[BudgetEvaluatedOut] = []
+    for budget in budgets:
+        income_base_cents: int | None = None
+        if budget.is_percentage_of_income:
+            date_start, date_end = _budget_period_bounds(
+                budget,
+                month_start,
+                month_end,
+            )
+            cache_key = (date_start, date_end, budget.date_reference)
+            if cache_key not in income_base_cache:
+                income_base_cache[cache_key] = _compute_income_base_cents(
+                    profile_id=profile_id,
+                    date_start=date_start,
+                    date_end=date_end,
+                    date_reference=budget.date_reference,
+                    include_pending=include_pending,
+                )
+            income_base_cents = income_base_cache[cache_key]
+
+        spent_eff, spent_tot = spending_by_budget.get(budget.id, (0, 0))
+        items.append(
+            _build_evaluated_out(
+                budget=budget,
+                target_month=target_month,
+                spent_effective_cents=spent_eff,
+                spent_total_cents=spent_tot,
+                income_base_cents=income_base_cents,
+            )
         )
-        for budget in budgets
-    ]
+
     items.sort(
         key=lambda item: (
             0 if item.scope == BudgetScope.GENERAL else 1,
@@ -620,7 +862,7 @@ def get_budget_forecast_remaining_cents(
     return sum(
         max(0, item.limit_cents - item.spent_total_cents)
         for item in evaluated.items
-        if item.include_in_forecast
+        if item.include_in_forecast and not item.ignore_in_breakdown
     )
 
 
@@ -645,11 +887,24 @@ def create_budget(
         scope=payload.scope,
         category_id=payload.category_id,
     )
-    limit_cents = _validate_limit_cents(payload.limit_cents)
+    percentage_of_income_bps = _validate_percentage_of_income(
+        payload.is_percentage_of_income,
+        payload.percentage_of_income_bps,
+    )
+    if payload.is_percentage_of_income:
+        limit_cents = (
+            0
+            if payload.limit_cents is None
+            else _validate_limit_cents(payload.limit_cents)
+        )
+    else:
+        limit_cents = _validate_limit_cents(payload.limit_cents)
     date_reference = _validate_date_reference(payload.date_reference)
     alert_threshold = _validate_alert_threshold(
         payload.alert_threshold_percent
     )
+    color = _validate_color(payload.color)
+    icon = _validate_icon(payload.icon)
     tag_ids = _validate_tags(profile_id, payload.tag_ids)
     credit_card_ids = _validate_credit_cards(
         profile_id=profile_id,
@@ -708,6 +963,14 @@ def create_budget(
         date_reference=date_reference,
         alert_threshold_percent=alert_threshold,
         include_in_forecast=payload.include_in_forecast,
+        color=color,
+        icon=icon,
+        alert_enabled=payload.alert_enabled,
+        show_on_dashboard=payload.show_on_dashboard,
+        is_percentage_of_income=payload.is_percentage_of_income,
+        percentage_of_income_bps=percentage_of_income_bps,
+        include_ignored_transactions=payload.include_ignored_transactions,
+        ignore_in_breakdown=payload.ignore_in_breakdown,
         is_archived=False,
         archived_from_month=None,
     )
@@ -772,6 +1035,52 @@ def update_budget(
         and data['include_in_forecast'] is not None
     ):
         budget.include_in_forecast = bool(data['include_in_forecast'])
+
+    if 'color' in data and data['color'] is not None:
+        budget.color = _validate_color(data['color'])
+
+    if 'icon' in data and data['icon'] is not None:
+        budget.icon = _validate_icon(data['icon'])
+
+    if 'alert_enabled' in data and data['alert_enabled'] is not None:
+        budget.alert_enabled = bool(data['alert_enabled'])
+
+    if 'show_on_dashboard' in data and data['show_on_dashboard'] is not None:
+        budget.show_on_dashboard = bool(data['show_on_dashboard'])
+
+    if (
+        'include_ignored_transactions' in data
+        and data['include_ignored_transactions'] is not None
+    ):
+        budget.include_ignored_transactions = bool(
+            data['include_ignored_transactions']
+        )
+
+    if (
+        'ignore_in_breakdown' in data
+        and data['ignore_in_breakdown'] is not None
+    ):
+        budget.ignore_in_breakdown = bool(data['ignore_in_breakdown'])
+
+    if 'is_percentage_of_income' in data or 'percentage_of_income_bps' in data:
+        next_is_pct = (
+            bool(data['is_percentage_of_income'])
+            if (
+                'is_percentage_of_income' in data
+                and data['is_percentage_of_income'] is not None
+            )
+            else budget.is_percentage_of_income
+        )
+        next_bps = (
+            data['percentage_of_income_bps']
+            if 'percentage_of_income_bps' in data
+            else budget.percentage_of_income_bps
+        )
+        budget.percentage_of_income_bps = _validate_percentage_of_income(
+            next_is_pct,
+            next_bps,
+        )
+        budget.is_percentage_of_income = next_is_pct
 
     if 'tag_ids' in data and data['tag_ids'] is not None:
         tag_ids = _validate_tags(profile_id, data['tag_ids'])
@@ -875,6 +1184,29 @@ def archive_budget(
     else:
         eval_year, eval_month = _resolve_period(None, None)
 
+    return _evaluate_single_budget(
+        profile_id=profile_id,
+        budget_id=budget.id,
+        year=eval_year,
+        month=eval_month,
+    )
+
+
+@transaction.atomic
+def restore_budget(
+    profile_id: int,
+    budget_id: int,
+    year: int | None = None,
+    month: int | None = None,
+) -> BudgetEvaluatedOut:
+    budget = _get_budget_or_404(profile_id, budget_id)
+    budget.is_archived = False
+    budget.archived_from_month = None
+    budget.save(
+        update_fields=['is_archived', 'archived_from_month', 'updated_at']
+    )
+
+    eval_year, eval_month = _resolve_period(year, month)
     return _evaluate_single_budget(
         profile_id=profile_id,
         budget_id=budget.id,

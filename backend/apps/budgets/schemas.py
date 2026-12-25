@@ -19,10 +19,18 @@ class BudgetIn(Schema):
     start_month: str | None = None
     custom_start_date: date | None = None
     custom_end_date: date | None = None
-    limit_cents: int
+    limit_cents: int | None = None
     date_reference: DateReferenceLiteral = 'due'
     alert_threshold_percent: int = 80
     include_in_forecast: bool = False
+    color: str = ''
+    icon: str = ''
+    alert_enabled: bool = True
+    show_on_dashboard: bool = True
+    is_percentage_of_income: bool = False
+    percentage_of_income_bps: int | None = None
+    include_ignored_transactions: bool = False
+    ignore_in_breakdown: bool = False
     tag_ids: list[int] = []
     credit_card_ids: list[int] = []
 
@@ -34,6 +42,14 @@ class BudgetPatchIn(Schema):
     date_reference: DateReferenceLiteral | None = None
     alert_threshold_percent: int | None = None
     include_in_forecast: bool | None = None
+    color: str | None = None
+    icon: str | None = None
+    alert_enabled: bool | None = None
+    show_on_dashboard: bool | None = None
+    is_percentage_of_income: bool | None = None
+    percentage_of_income_bps: int | None = None
+    include_ignored_transactions: bool | None = None
+    ignore_in_breakdown: bool | None = None
     tag_ids: list[int] | None = None
     credit_card_ids: list[int] | None = None
 
@@ -50,10 +66,27 @@ class BudgetEvaluatedOut(Schema):
     category_id: int | None
     category_icon: str | None
     category_color: str | None
+    color: str
+    icon: str
+    effective_color: str
+    effective_icon: str
     period_type: BudgetPeriodTypeLiteral
+    start_month: str | None
+    custom_start_date: date | None
+    custom_end_date: date | None
     date_reference: DateReferenceLiteral
     alert_threshold_percent: int
+    alert_enabled: bool
+    alert_triggered: bool
     include_in_forecast: bool
+    show_on_dashboard: bool
+    is_percentage_of_income: bool
+    percentage_of_income_bps: int | None
+    income_base_cents: int | None = None
+    include_ignored_transactions: bool
+    ignore_in_breakdown: bool
+    is_archived: bool
+    archived_from_month: str | None
     tag_ids: list[int]
     credit_card_ids: list[int]
     limit_cents: int
@@ -63,6 +96,10 @@ class BudgetEvaluatedOut(Schema):
     projected_balance_cents: int
     utilization_percent: float
     alert_status: BudgetAlertStatusLiteral
+
+
+BudgetCreateIn = BudgetIn
+BudgetOut = BudgetEvaluatedOut
 
 
 class BudgetsListOut(Schema):

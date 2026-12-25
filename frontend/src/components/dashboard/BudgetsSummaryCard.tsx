@@ -1,6 +1,7 @@
-import { MoreHorizontal, Target } from 'lucide-react';
+import { BellOff, MoreHorizontal, Target } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
+import { BudgetProgressBar } from '@/components/budgets/BudgetProgressBar';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { formatMoneyMasked, MoneyValue } from '@/components/shared/MoneyValue';
 import { Button } from '@/components/ui/button';
@@ -17,12 +18,6 @@ interface BudgetsSummaryCardProps {
 }
 
 const MAX_VISIBLE_BUDGETS = 5;
-
-function getProgressBarColor(budget: BudgetEvaluatedOut): string {
-  if (budget.alert_status === 'exceeded') return '#EF4444';
-  if (budget.alert_status === 'warning') return '#F59E0B';
-  return budget.category_color || '#2563EB';
-}
 
 export function BudgetsSummaryCard({
   budgets,
@@ -86,7 +81,7 @@ export function BudgetsSummaryCard({
                   className="pointer-events-none absolute top-0 right-0 bottom-0 left-[48px] z-20"
                 >
                   <div
-                    className="absolute top-0 bottom-5 border-l border-dashed border-slate-300 dark:border-slate-600"
+                    className="absolute top-0 bottom-5 border-l border-dashed border-slate-400/80 dark:border-slate-500/90"
                     style={{ left: `${clampedToday}%` }}
                   />
                   <span
@@ -101,12 +96,20 @@ export function BudgetsSummaryCard({
               )}
 
               {displayedBudgets.map((budget) => {
-                const rawPercent = Number.isFinite(budget.utilization_percent)
-                  ? budget.utilization_percent
-                  : 0;
-                const fillWidth = Math.min(100, Math.max(0, rawPercent));
-                const barColor = getProgressBarColor(budget);
                 const isOver = budget.projected_balance_cents < 0;
+                const effectiveColor =
+                  budget.effective_color ||
+                  budget.category_color ||
+                  (budget.budget_type === 'income' ? '#10B981' : '#2563EB');
+                const effectiveIcon =
+                  budget.effective_icon ||
+                  budget.category_icon ||
+                  'piggy-bank';
+                const pctOfIncomeLabel =
+                  budget.is_percentage_of_income &&
+                  budget.percentage_of_income_bps !== null
+                    ? formatPercentBR(budget.percentage_of_income_bps / 100)
+                    : null;
 
                 return (
                   <button
@@ -116,21 +119,28 @@ export function BudgetsSummaryCard({
                     className="group relative z-10 flex w-full items-center gap-3 rounded-xl text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                   >
                     <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10"
                       style={{
-                        backgroundColor: budget.category_color || '#2563EB',
+                        backgroundColor: effectiveColor,
                       }}
                     >
-                      <CategoryIcon
-                        name={budget.category_icon || 'tag'}
-                        className="h-4 w-4"
-                      />
+                      <CategoryIcon name={effectiveIcon} className="h-4 w-4" />
                     </span>
 
                     <div className="min-w-0 flex-1">
                       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                        <span className="truncate text-sm font-medium text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">
-                          {budget.name}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-sm font-medium text-slate-800 group-hover:text-blue-600 dark:text-slate-100 dark:group-hover:text-blue-400">
+                            {budget.name}
+                          </span>
+                          {!budget.alert_enabled && (
+                            <span
+                              className="inline-flex shrink-0 text-slate-400 dark:text-slate-500"
+                              title="Alerta silenciado"
+                            >
+                              <BellOff className="h-3 w-3" />
+                            </span>
+                          )}
                         </span>
                         <span
                           className="shrink-0"
@@ -144,17 +154,12 @@ export function BudgetsSummaryCard({
                         </span>
                       </div>
 
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${fillWidth}%`,
-                            minWidth:
-                              budget.spent_total_cents > 0 ? '8px' : undefined,
-                            backgroundColor: barColor,
-                          }}
-                        />
-                      </div>
+                      <BudgetProgressBar
+                        budget={budget}
+                        size="sm"
+                        todayMarkerPercent={null}
+                        hidePercent={hidePercent}
+                      />
 
                       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
                         <span className="inline-flex items-baseline gap-1 truncate">
@@ -172,19 +177,19 @@ export function BudgetsSummaryCard({
                             className="text-[11px]"
                           />
                         </span>
-                        <span
-                          className={cn(
-                            'shrink-0 font-medium tabular-nums',
-                            budget.alert_status === 'exceeded' &&
-                              'text-red-600 dark:text-red-400',
-                            budget.alert_status === 'warning' &&
-                              'text-amber-600 dark:text-amber-400',
-                          )}
-                        >
-                          {hidePercent
-                            ? '••%'
-                            : formatPercentBR(Math.round(rawPercent))}
-                        </span>
+
+                        {pctOfIncomeLabel && (
+                          <span
+                            className="shrink-0 text-[10px] font-medium text-indigo-600 dark:text-indigo-400"
+                            title={
+                              budget.income_base_cents !== null
+                                ? `Meta de ${pctOfIncomeLabel} sobre receitas (base: ${formatMoneyMasked(budget.income_base_cents, privacyMode)})`
+                                : `Meta de ${pctOfIncomeLabel} das receitas`
+                            }
+                          >
+                            {pctOfIncomeLabel} receita
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
