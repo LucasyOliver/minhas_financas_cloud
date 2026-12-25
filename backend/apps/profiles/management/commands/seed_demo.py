@@ -27,6 +27,7 @@ from apps.cards.models import (
 from apps.cards.services import compute_invoice_dates
 from apps.categories.models import Category, CategoryType, Tag
 from apps.categories.seed import seed_default_categories_for_profile
+from apps.goals.models import Goal, GoalContribution
 from apps.profiles.models import Profile
 from apps.reports.models import SavedFilter
 from apps.transactions.models import (
@@ -246,6 +247,8 @@ def _date_to_aware_datetime(target_date: date) -> datetime:
 
 def _clear_profile_data(profile: Profile) -> None:
     SavedFilter.objects.filter(profile=profile).delete()
+    GoalContribution.objects.filter(goal__profile=profile).delete()
+    Goal.objects.filter(profile=profile).delete()
     Budget.objects.filter(profile=profile).delete()
     InvoicePayment.objects.filter(
         invoice__credit_card__profile=profile

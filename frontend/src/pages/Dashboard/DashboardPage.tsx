@@ -18,6 +18,7 @@ import { CashFlowCard } from '@/components/dashboard/CashFlowCard';
 import { CategoryRankingCard } from '@/components/dashboard/CategoryRankingCard';
 import { DashboardCustomizeDrawer } from '@/components/dashboard/DashboardCustomizeDrawer';
 import { ExpenseInsightsCard } from '@/components/dashboard/ExpenseInsightsCard';
+import { GoalsSummaryCard } from '@/components/dashboard/GoalsSummaryCard';
 import { MonthlySavingsGaugeCard } from '@/components/dashboard/MonthlySavingsGaugeCard';
 import { OverviewKpisRow } from '@/components/dashboard/OverviewKpisRow';
 import { RecurrenceDonutCard } from '@/components/dashboard/RecurrenceDonutCard';
@@ -301,6 +302,8 @@ export function DashboardPage() {
             todayMarkerPercent={data.today_marker_percent}
           />
         );
+      case 'goals_summary':
+        return <GoalsSummaryCard summary={data.goals_summary} />;
       case 'expense_insights':
         return <ExpenseInsightsCard data={data.expense_insights} />;
       case 'ai_assistant_preview':

@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
   Sun,
   Tag,
+  Target,
   TrendingUp,
 } from 'lucide-react';
 
@@ -260,6 +261,25 @@ export function CommandPalette({
         run: () => navigateToCreate('/budgets'),
       },
       {
+        id: 'action-new-goal',
+        group: 'actions',
+        label: 'Novo objetivo',
+        subtitle: 'Criar objetivo, reserva ou meta financeira',
+        keywords: [
+          'objetivo',
+          'meta',
+          'sonho',
+          'reserva',
+          'poupar',
+          'planejamento',
+          'criar',
+          'novo',
+        ],
+        icon: Target,
+        iconClassName: 'text-amber-600 dark:text-amber-400',
+        run: () => navigateToCreate('/goals'),
+      },
+      {
         id: 'action-new-category',
         group: 'actions',
         label: 'Nova Categoria',
@@ -330,6 +350,16 @@ export function CommandPalette({
         shortcut: ['G', 'B'],
         icon: PiggyBank,
         run: () => navigateTo('/budgets'),
+      },
+      {
+        id: 'nav-goals',
+        group: 'navigation',
+        label: 'Ir para Objetivos',
+        subtitle: 'Acompanhar progresso de metas, sonhos e reservas',
+        keywords: ['objetivos', 'metas', 'goals', 'sonhos', 'reserva'],
+        icon: Target,
+        iconClassName: 'text-amber-600 dark:text-amber-400',
+        run: () => navigateTo('/goals'),
       },
       {
         id: 'nav-analytics',

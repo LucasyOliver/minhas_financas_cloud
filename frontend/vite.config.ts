@@ -30,6 +30,9 @@ export default defineConfig({
           if (normalizedId.includes('/src/pages/Transactions/')) {
             return 'transactions-page';
           }
+          if (normalizedId.includes('/src/pages/Goals/')) {
+            return 'goals-page';
+          }
           if (!normalizedId.includes('node_modules')) {
             return undefined;
           }

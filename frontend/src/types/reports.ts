@@ -161,6 +161,29 @@ export interface TransfersSummaryOut {
   neutral_transfer_cents: number;
 }
 
+export interface GoalDashboardMiniOut {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  target_cents: number;
+  current_cents: number;
+  remaining_cents: number;
+  progress_percent: number;
+  target_date: string | null;
+  days_remaining: number | null;
+  ideal_monthly_cents: number | null;
+}
+
+export interface GoalsDashboardSummaryOut {
+  active_count: number;
+  completed_count: number;
+  total_target_cents: number;
+  total_current_cents: number;
+  overall_progress_percent: number;
+  top_goals: GoalDashboardMiniOut[];
+}
+
 export interface DashboardOut {
   year: number;
   month: int;
@@ -182,6 +205,7 @@ export interface DashboardOut {
   savings_summary: SavingsSummaryOut;
   cards_totals: DashboardCardsTotalsOut;
   expense_insights: ExpenseInsightsOut;
+  goals_summary: GoalsDashboardSummaryOut;
 }
 
 type int = number;

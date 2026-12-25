@@ -6,6 +6,7 @@ export type DomainKey =
   | 'income'
   | 'cards'
   | 'budgets'
+  | 'goals'
   | 'analytics'
   | 'reports'
   | 'categories'
@@ -97,6 +98,18 @@ const AMBER_THEME: DomainTheme = {
   text: 'text-amber-700 dark:text-amber-300',
 };
 
+const GOALS_GOLD_THEME: DomainTheme = {
+  bar: 'bg-[#DF9A26] dark:bg-amber-400',
+  badge:
+    'bg-[#DF9A26]/12 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
+  pillActive:
+    'bg-[#DF9A26]/14 text-amber-800 border-[#DF9A26]/35 dark:bg-amber-400/15 dark:text-amber-300 dark:border-amber-400/30',
+  cta: 'bg-amber-600 hover:bg-amber-700 text-white dark:bg-[#DF9A26] dark:hover:bg-amber-500 dark:text-slate-950',
+  sidebarActive:
+    'bg-[#DF9A26]/14 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
+  text: 'text-amber-700 dark:text-amber-300',
+};
+
 const SKY_THEME: DomainTheme = {
   bar: 'bg-sky-500',
   badge: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',
@@ -150,6 +163,7 @@ export const DOMAIN_THEMES: Record<DomainKey, DomainTheme> = {
   income: EMERALD_THEME,
   cards: VIOLET_THEME,
   budgets: AMBER_THEME,
+  goals: GOALS_GOLD_THEME,
   analytics: INDIGO_THEME,
   reports: SKY_THEME,
   categories: TEAL_THEME,

@@ -7,6 +7,7 @@ from core.exceptions import DomainError
 from django.apps import apps as django_apps
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
+    BigIntegerField,
     Count,
     DateField,
     Exists,
@@ -47,6 +48,8 @@ from apps.reports.schemas import (
     DashboardOut,
     EvolutionGranularity,
     ExpenseInsightsOut,
+    GoalDashboardMiniOut,
+    GoalsDashboardSummaryOut,
     KpiMetricOut,
     RecurrenceBreakdownOut,
     ReportComparisonOut,
@@ -1427,6 +1430,131 @@ def _get_budget_forecast_remaining_cents(
     return max(0, value)
 
 
+def _build_goals_dashboard_summary(
+    profile_id: int,
+) -> GoalsDashboardSummaryOut:
+    empty = GoalsDashboardSummaryOut(
+        active_count=0,
+        completed_count=0,
+        total_target_cents=0,
+        total_current_cents=0,
+        overall_progress_percent=0.0,
+        top_goals=[],
+    )
+    if not django_apps.is_installed('apps.goals'):
+        return empty
+
+    try:
+        from apps.goals.models import Goal, GoalStatus
+        from apps.goals.services import (
+            compute_goal_metrics,
+            compute_overall_progress_percent,
+        )
+    except ImportError:
+        return empty
+
+    try:
+        rows = list(
+            Goal.objects.filter(
+                profile_id=profile_id,
+                status__in=[GoalStatus.ACTIVE, GoalStatus.COMPLETED],
+            )
+            .values(
+                'id',
+                'name',
+                'icon',
+                'color',
+                'target_cents',
+                'initial_cents',
+                'target_date',
+                'status',
+            )
+            .annotate(
+                contributions_total_cents=Coalesce(
+                    Sum('contributions__amount_cents'),
+                    Value(0),
+                    output_field=BigIntegerField(),
+                )
+            )
+        )
+    except OperationalError:
+        return empty
+
+    if not rows:
+        return empty
+
+    today = timezone.localdate()
+    active_count = 0
+    completed_count = 0
+    total_target_cents = 0
+    total_current_cents = 0
+    active_minis: list[GoalDashboardMiniOut] = []
+
+    for row in rows:
+        status = row['status']
+        if status == GoalStatus.COMPLETED:
+            completed_count += 1
+            continue
+        if status != GoalStatus.ACTIVE:
+            continue
+
+        active_count += 1
+        target_cents = int(row['target_cents'])
+        initial_cents = int(row['initial_cents'])
+        contrib_total = int(row['contributions_total_cents'] or 0)
+        (
+            current_cents,
+            remaining_cents,
+            progress_percent,
+            days_remaining,
+            ideal_monthly_cents,
+        ) = compute_goal_metrics(
+            target_cents=target_cents,
+            initial_cents=initial_cents,
+            contributions_total_cents=contrib_total,
+            target_date=row['target_date'],
+            today=today,
+        )
+        total_target_cents += target_cents
+        total_current_cents += current_cents
+        active_minis.append(
+            GoalDashboardMiniOut(
+                id=int(row['id']),
+                name=str(row['name']),
+                icon=str(row['icon']),
+                color=str(row['color']),
+                target_cents=target_cents,
+                current_cents=current_cents,
+                remaining_cents=remaining_cents,
+                progress_percent=progress_percent,
+                target_date=row['target_date'],
+                days_remaining=days_remaining,
+                ideal_monthly_cents=ideal_monthly_cents,
+            )
+        )
+
+    active_minis.sort(
+        key=lambda g: (
+            g.target_date is None,
+            g.target_date or date.max,
+            -g.progress_percent,
+            g.id,
+        )
+    )
+
+    return GoalsDashboardSummaryOut(
+        active_count=active_count,
+        completed_count=completed_count,
+        total_target_cents=total_target_cents,
+        total_current_cents=total_current_cents,
+        overall_progress_percent=compute_overall_progress_percent(
+            total_current_cents=total_current_cents,
+            total_target_cents=total_target_cents,
+        ),
+        top_goals=active_minis[:5],
+    )
+
+
 def get_dashboard(
     profile_id: int,
     year: int | None = None,
@@ -1654,6 +1782,7 @@ def get_dashboard(
         date_reference=date_reference,
         include_pending=include_pending,
     )
+    goals_summary = _build_goals_dashboard_summary(profile_id=profile_id)
 
     return DashboardOut(
         year=resolved_year,
@@ -1676,6 +1805,7 @@ def get_dashboard(
         savings_summary=savings_summary,
         cards_totals=cards_totals,
         expense_insights=expense_insights,
+        goals_summary=goals_summary,
     )
 
 

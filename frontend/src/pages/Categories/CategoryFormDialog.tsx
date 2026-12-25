@@ -28,6 +28,7 @@ import {
   Smartphone,
   Smile,
   Tag,
+  Target,
   TrendingUp,
   Users,
   Utensils,
@@ -104,6 +105,7 @@ const LEGACY_LUCIDE_ICONS: Record<string, LucideIcon> = {
   wrench: Wrench,
   users: Users,
   laptop: Laptop,
+  target: Target,
   'circle-ellipsis': MoreHorizontal,
 };
 

@@ -4,6 +4,7 @@ from apps.backups.api import router as backups_router
 from apps.budgets.api import router as budgets_router
 from apps.cards.api import router as cards_router
 from apps.categories.api import categories_router, tags_router
+from apps.goals.api import router as goals_router
 from apps.profiles.api import router as profiles_router
 from apps.reports.api import (
     analytics_router,
@@ -36,6 +37,7 @@ api.add_router('/tags', tags_router)
 api.add_router('/transactions', transactions_router)
 api.add_router('/cards', cards_router)
 api.add_router('/budgets', budgets_router)
+api.add_router('/goals', goals_router)
 api.add_router('/dashboard', dashboard_router)
 api.add_router('/analytics', analytics_router)
 api.add_router('/reports', reports_router)

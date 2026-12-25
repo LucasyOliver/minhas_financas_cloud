@@ -21,6 +21,7 @@ export type DashboardWidgetId =
   | 'cards_totals'
   | 'accounts_summary'
   | 'budgets_summary'
+  | 'goals_summary'
   | 'expense_insights'
   | 'ai_assistant_preview';
 
@@ -73,6 +74,7 @@ export const DASHBOARD_WIDGET_ORDER: readonly DashboardWidgetId[] = [
   'cards_totals',
   'accounts_summary',
   'budgets_summary',
+  'goals_summary',
   'expense_insights',
   'ai_assistant_preview',
 ] as const;
@@ -152,6 +154,15 @@ export const DASHBOARD_WIDGET_META: Record<
     icon: Target,
     defaultEnabled: true,
     defaultSpan: 'wide',
+  },
+  goals_summary: {
+    id: 'goals_summary',
+    title: 'Objetivos',
+    description: 'Progresso dos objetivos financeiros ativos e metas prioritárias.',
+    category: 'Planejamento',
+    icon: Target,
+    defaultEnabled: true,
+    defaultSpan: 'narrow',
   },
   expense_insights: {
     id: 'expense_insights',

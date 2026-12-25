@@ -35,6 +35,7 @@ from apps.cards.models import (
     InvoiceStatus,
 )
 from apps.categories.models import Category, CategoryType, Tag
+from apps.goals.models import Goal, GoalContribution, GoalStatus
 from apps.profiles.models import Profile
 from apps.reports.models import SavedFilter, SavedFilterReportType
 from apps.transactions import attachments as tx_attachments
@@ -151,7 +152,7 @@ def fake_gcs(
 
 
 def _populate_complete_domain_dataset() -> dict[str, Any]:
-    """Creates records across all 16 domain models with FK relations."""
+    """Creates records across all 18 domain models with FK relations."""
     profile = Profile.objects.create(
         name='Perfil Portabilidade',
         icon='briefcase',
@@ -303,6 +304,26 @@ def _populate_complete_domain_dataset() -> dict[str, Any]:
     budget_tag = BudgetTag.objects.create(budget=budget, tag=tag)
     budget_card = BudgetCard.objects.create(budget=budget, credit_card=card)
 
+    goal = Goal.objects.create(
+        profile=profile,
+        linked_account=savings,
+        name='Reserva Viagem',
+        icon='plane',
+        color='#DF9A26',
+        target_cents=500000,
+        initial_cents=100000,
+        target_date=date(2027, 6, 1),
+        status=GoalStatus.ACTIVE,
+        notes='Férias internacionais',
+    )
+    goal_contribution = GoalContribution.objects.create(
+        goal=goal,
+        amount_cents=50000,
+        contribution_date=date(2026, 6, 15),
+        transaction=tx_recurring,
+        notes='Aporte junho',
+    )
+
     saved_filter = SavedFilter.objects.create(
         profile=profile,
         name='Despesas Essenciais',
@@ -331,6 +352,8 @@ def _populate_complete_domain_dataset() -> dict[str, Any]:
         'budget_limit': budget_limit,
         'budget_tag': budget_tag,
         'budget_card': budget_card,
+        'goal': goal,
+        'goal_contribution': goal_contribution,
         'saved_filter': saved_filter,
     }
 
@@ -438,6 +461,16 @@ def test_portable_json_roundtrip_preserves_ids_protect_and_auth_user(
     reloaded_filter = SavedFilter.objects.get(id=dataset['saved_filter'].id)
     assert reloaded_filter.name == 'Despesas Essenciais'
     assert reloaded_filter.is_favorite is True
+
+    reloaded_goal = Goal.objects.get(id=dataset['goal'].id)
+    assert reloaded_goal.name == 'Reserva Viagem'
+    assert reloaded_goal.linked_account_id == dataset['savings'].id
+    reloaded_contrib = GoalContribution.objects.get(
+        id=dataset['goal_contribution'].id
+    )
+    assert reloaded_contrib.goal_id == dataset['goal'].id
+    assert reloaded_contrib.transaction_id == dataset['tx_recurring'].id
+    assert reloaded_contrib.amount_cents == 50000
 
     # auth_user table MUST remain untouched!
     persisted_user = User.objects.get(id=test_user.id)

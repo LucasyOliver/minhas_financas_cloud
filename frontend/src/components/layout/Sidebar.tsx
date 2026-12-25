@@ -51,6 +51,7 @@ const MVP_NAV_ITEMS: NavItem[] = [
   { label: 'Lançamentos', to: '/transactions', icon: ArrowLeftRight, domain: 'transactions' },
   { label: 'Cartões', to: '/cards', icon: CreditCard, domain: 'cards' },
   { label: 'Orçamentos', to: '/budgets', icon: Percent, domain: 'budgets' },
+  { label: 'Objetivos', to: '/goals', icon: Target, domain: 'goals' },
   { label: 'Relatórios', to: '/reports', icon: FileBarChart2, domain: 'reports' },
   { label: 'Gráficos', to: '/analytics', icon: PieChart, domain: 'analytics' },
   { label: 'Categorias', to: '/categories', icon: Shapes, domain: 'categories' },
@@ -58,7 +59,6 @@ const MVP_NAV_ITEMS: NavItem[] = [
 ];
 
 const PHASE2_NAV_ITEMS: Phase2Item[] = [
-  { label: 'Metas', icon: Target },
   { label: 'Calendário', icon: Calendar },
   { label: 'Assistente IA', icon: Sparkles },
   { label: 'Investimentos', icon: TrendingUp },

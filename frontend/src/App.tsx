@@ -9,6 +9,7 @@ import { BudgetsPage } from '@/pages/Budgets/BudgetsPage';
 import { CardsPage } from '@/pages/Cards/CardsPage';
 import { CategoriesPage } from '@/pages/Categories/CategoriesPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
+import { GoalsPage } from '@/pages/Goals/GoalsPage';
 import { ReportDetailPage } from '@/pages/Reports/ReportDetailPage';
 import { ReportsPage } from '@/pages/Reports/ReportsPage';
 import { SettingsPage } from '@/pages/Settings/SettingsPage';
@@ -40,6 +41,7 @@ export function App() {
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/cards" element={<CardsRoute />} />
           <Route path="/budgets" element={<BudgetsPage />} />
+          <Route path="/goals" element={<GoalsPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/reports/detail" element={<ReportDetailPage />} />

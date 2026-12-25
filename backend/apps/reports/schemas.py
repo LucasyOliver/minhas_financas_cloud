@@ -247,6 +247,29 @@ class ExpenseInsightsOut(Schema):
     daily_average_cents: int
 
 
+class GoalDashboardMiniOut(Schema):
+    id: int
+    name: str
+    icon: str
+    color: str
+    target_cents: int
+    current_cents: int
+    remaining_cents: int
+    progress_percent: float
+    target_date: date | None
+    days_remaining: int | None
+    ideal_monthly_cents: int | None
+
+
+class GoalsDashboardSummaryOut(Schema):
+    active_count: int
+    completed_count: int
+    total_target_cents: int
+    total_current_cents: int
+    overall_progress_percent: float
+    top_goals: list[GoalDashboardMiniOut]
+
+
 class DashboardOut(Schema):
     year: int
     month: int
@@ -268,6 +291,7 @@ class DashboardOut(Schema):
     savings_summary: SavingsSummaryOut
     cards_totals: DashboardCardsTotalsOut
     expense_insights: ExpenseInsightsOut
+    goals_summary: GoalsDashboardSummaryOut
 
 
 class AnalyticsOverviewOut(Schema):
