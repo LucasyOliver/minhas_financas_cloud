@@ -7,9 +7,12 @@ import {
   Ban,
   Calendar,
   CheckCircle2,
+  ExternalLink,
   HandCoins,
   History,
+  Landmark,
   Layers,
+  ListChecks,
   Pencil,
   Plus,
   RefreshCw,
@@ -37,8 +40,13 @@ import { formatPercentBR } from '@/lib/currency';
 import { getDomainTheme } from '@/lib/domainTheme';
 import { formatGoalDateBR } from '@/lib/goalUtils';
 import { cn } from '@/lib/utils';
+import { CategoryIcon } from '@/pages/Categories/CategoryFormDialog';
 import { LoanFormDialog } from '@/pages/Loans/LoanFormDialog';
 import { LoanHistoryDrawer } from '@/pages/Loans/LoanHistoryDrawer';
+import {
+  formatLoanCetSummary,
+  getLoanTransactionsUrl,
+} from '@/pages/Loans/loanMath';
 import { LoanPaymentDialog } from '@/pages/Loans/LoanPaymentDialog';
 import { useAppState } from '@/stores/appStore';
 import { ApiError } from '@/types/common';
@@ -106,7 +114,7 @@ function LoansSkeleton() {
               </div>
               <div className="h-5 w-16 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
             </div>
-            <div className="h-28 animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/80" />
+            <div className="h-32 animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/80" />
             <div className="h-5 w-full animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
           </Card>
         ))}
@@ -217,7 +225,9 @@ export function LoansPage() {
       });
       const actionLabel =
         nextStatus === 'cancelled'
-          ? 'cancelado'
+          ? loan.has_materialized_installments
+            ? 'cancelado e parcelas pendentes removidas'
+            : 'cancelado'
           : nextStatus === 'open'
             ? 'reaberto'
             : 'marcado como quitado';
@@ -241,6 +251,7 @@ export function LoansPage() {
     if (!deletingLoan) return;
     try {
       const targetName = deletingLoan.counterparty_name;
+      const hadMaterialized = deletingLoan.has_materialized_installments;
       await deleteLoanMutation.mutateAsync(deletingLoan.id);
       if (historyLoanId === deletingLoan.id) {
         setHistoryOpen(false);
@@ -249,7 +260,9 @@ export function LoansPage() {
       setDeletingLoan(null);
       toast.success(
         'Empréstimo excluído',
-        `Registro de "${targetName}" removido. Lançamentos bancários vinculados foram preservados.`,
+        hadMaterialized
+          ? `Registro de "${targetName}" e suas parcelas vinculadas foram removidos.`
+          : `Registro de "${targetName}" removido. Lançamentos bancários avulsos foram preservados.`,
       );
     } catch (err) {
       toast.error(
@@ -280,8 +293,8 @@ export function LoansPage() {
               )}
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Controle valores emprestados a receber e empréstimos tomados a
-              pagar com histórico de parcelas.
+              Controle empréstimos a receber e a pagar com CET, parcelas
+              integradas aos Lançamentos e quitação em 1 clique.
             </p>
           </div>
         </div>
@@ -461,9 +474,9 @@ export function LoansPage() {
               trimmedSearch
                 ? `Não encontramos empréstimos correspondentes a "${trimmedSearch}".`
                 : activeTab === 'lent_open'
-                  ? 'Registre dinheiro emprestado para amigos, familiares ou terceiros e acompanhe cada recebimento.'
+                  ? 'Registre dinheiro emprestado para amigos, familiares ou terceiros e acompanhe cada parcela no extrato.'
                   : activeTab === 'borrowed_open'
-                    ? 'Cadastre empréstimos tomados para controlar parcelas, vencimentos e quitação.'
+                    ? 'Cadastre empréstimos tomados com CET e parcelas automáticas nos Lançamentos.'
                     : activeTab === 'paid'
                       ? 'Empréstimos totalmente quitados aparecerão automaticamente nesta aba.'
                       : 'Empréstimos cancelados ficam arquivados aqui caso precise consultá-los ou reabri-los.'
@@ -498,8 +511,11 @@ export function LoansPage() {
               100,
               Math.max(0, loan.progress_percent),
             );
-            const hasInterest =
-              loan.interest_rate_bps !== null && loan.interest_rate_bps > 0;
+            const cetSummary = formatLoanCetSummary(loan, hidePercent);
+            const nextInstallmentNumber = Math.min(
+              loan.installments_count,
+              loan.paid_installments_count + 1,
+            );
 
             return (
               <Card
@@ -538,6 +554,7 @@ export function LoansPage() {
                       </p>
                     )}
 
+                    {/* Badges de status, categoria especial, conta e progresso de parcelas */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       {loan.is_overdue && (
                         <Badge
@@ -547,15 +564,7 @@ export function LoansPage() {
                           Vencido
                         </Badge>
                       )}
-                      {loan.installments_count > 1 && (
-                        <Badge
-                          variant="secondary"
-                          className="gap-1 px-2 py-0.5 text-[10px]"
-                        >
-                          <Layers className="h-2.5 w-2.5" />
-                          {loan.installments_count}x parcelas
-                        </Badge>
-                      )}
+
                       {loan.status === 'paid' && (
                         <Badge
                           variant="success"
@@ -565,6 +574,7 @@ export function LoansPage() {
                           Quitado
                         </Badge>
                       )}
+
                       {loan.status === 'cancelled' && (
                         <Badge
                           variant="secondary"
@@ -573,11 +583,84 @@ export function LoansPage() {
                           Cancelado
                         </Badge>
                       )}
+
+                      {loan.has_materialized_installments &&
+                        loan.category_name && (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 px-2 py-0.5 text-[10px] font-medium"
+                          >
+                            <CategoryIcon
+                              name={loan.category_icon || '🤝'}
+                              className="h-3 w-3"
+                            />
+                            <span className="max-w-[120px] truncate">
+                              {loan.category_name}
+                            </span>
+                          </Badge>
+                        )}
+
+                      {loan.has_materialized_installments &&
+                        loan.account_name && (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 px-2 py-0.5 text-[10px] font-medium"
+                          >
+                            <Landmark className="h-2.5 w-2.5 text-cyan-700 dark:text-cyan-400" />
+                            <span className="max-w-[120px] truncate">
+                              {loan.account_name}
+                            </span>
+                          </Badge>
+                        )}
+
+                      {loan.installments_count > 1 &&
+                        (loan.has_materialized_installments ? (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 px-2 py-0.5 text-[10px] tabular-nums"
+                          >
+                            <Layers className="h-2.5 w-2.5" />
+                            {loan.status === 'open' &&
+                            loan.paid_installments_count <
+                              loan.installments_count
+                              ? `Parcela ${nextInstallmentNumber}/${loan.installments_count} · ${loan.paid_installments_count}/${loan.installments_count} ${isLent ? 'recebidas' : 'pagas'}`
+                              : `${loan.paid_installments_count}/${loan.installments_count} ${isLent ? 'recebidas' : 'pagas'}`}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 px-2 py-0.5 text-[10px]"
+                          >
+                            <Layers className="h-2.5 w-2.5" />
+                            {loan.installments_count}x parcelas
+                          </Badge>
+                        ))}
                     </div>
                   </div>
 
                   {/* Bloco de valores em SubCard */}
                   <SubCard className="space-y-2 p-3.5 text-xs">
+                    {(loan.installments_count > 1 ||
+                      loan.has_materialized_installments) && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[var(--text-secondary)]">
+                          Valor da parcela
+                        </span>
+                        <MoneyValue cents={loan.installment_cents} size="sm" />
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--text-secondary)]">
+                        Valor solicitado
+                      </span>
+                      <MoneyValue
+                        cents={loan.principal_cents}
+                        size="sm"
+                        tone="muted"
+                      />
+                    </div>
+
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-[var(--text-secondary)]">
                         Total combinado
@@ -587,24 +670,10 @@ export function LoansPage() {
                           cents={loan.total_expected_cents}
                           size="sm"
                         />
-                        {hasInterest && (
-                          <div className="mt-0.5 flex flex-wrap items-baseline justify-end gap-1 text-[10px] text-[var(--text-secondary)]">
-                            <span>Principal</span>
-                            <MoneyValue
-                              cents={loan.principal_cents}
-                              size="xs"
-                              tone="muted"
-                              className="text-[10px]"
-                            />
-                            <span>
-                              · Juros{' '}
-                              {hidePercent
-                                ? '••%'
-                                : formatPercentBR(
-                                    (loan.interest_rate_bps ?? 0) / 100,
-                                  )}
-                            </span>
-                          </div>
+                        {cetSummary && (
+                          <p className="mt-0.5 text-[10px] font-medium text-[var(--text-secondary)] tabular-nums">
+                            {cetSummary}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -647,10 +716,21 @@ export function LoansPage() {
                           loan.is_overdue &&
                             'font-semibold text-red-600 dark:text-red-400',
                         )}
+                        title={
+                          loan.due_date &&
+                          loan.final_due_date &&
+                          loan.due_date !== loan.final_due_date
+                            ? `1ª parcela: ${formatGoalDateBR(loan.due_date)} · Último vencimento: ${formatGoalDateBR(loan.final_due_date)}`
+                            : undefined
+                        }
                       >
-                        {loan.due_date
-                          ? `Venc.: ${formatGoalDateBR(loan.due_date)}`
-                          : 'Sem vencimento'}
+                        {loan.final_due_date &&
+                        (loan.installments_count > 1 ||
+                          loan.has_materialized_installments)
+                          ? `Último venc.: ${formatGoalDateBR(loan.final_due_date)}`
+                          : loan.due_date
+                            ? `Venc.: ${formatGoalDateBR(loan.due_date)}`
+                            : 'Sem vencimento'}
                       </span>
                     </div>
                   </SubCard>
@@ -694,15 +774,42 @@ export function LoansPage() {
                 {/* Rodapé de ações */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--surface-subcard)]/35 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenHistory(loan)}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-                      title="Ver histórico de pagamentos"
-                    >
-                      <History className="h-3.5 w-3.5" />
-                      <span>Histórico ({loan.payments_count})</span>
-                    </button>
+                    {loan.has_materialized_installments ? (
+                      <>
+                        {loan.status !== 'open' && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenHistory(loan)}
+                            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+                            title="Ver parcelas geradas"
+                          >
+                            <ListChecks className="h-3.5 w-3.5" />
+                            <span>
+                              Parcelas ({loan.generated_installments_count})
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => navigate(getLoanTransactionsUrl(loan))}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-cyan-700 transition-colors hover:bg-cyan-50 hover:text-cyan-800 dark:text-cyan-300 dark:hover:bg-cyan-950/40 dark:hover:text-cyan-200 cursor-pointer"
+                          title="Ver parcelas no extrato de Lançamentos"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Ver no Extrato</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenHistory(loan)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+                        title="Ver histórico de pagamentos"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        <span>Histórico ({loan.payments_count})</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -722,7 +829,11 @@ export function LoansPage() {
                           void handleStatusChange(loan, 'cancelled')
                         }
                         className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-                        title="Cancelar empréstimo"
+                        title={
+                          loan.has_materialized_installments
+                            ? 'Cancelar empréstimo (remove parcelas pendentes)'
+                            : 'Cancelar empréstimo'
+                        }
                       >
                         <Ban className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">Cancelar</span>
@@ -751,21 +862,38 @@ export function LoansPage() {
                     </button>
                   </div>
 
-                  {loan.status === 'open' && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenPayment(loan)}
-                      className={cn(
-                        'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 cursor-pointer',
-                        isLent
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
-                          : loansTheme.cta,
-                      )}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {isLent ? 'Registrar recebimento' : 'Registrar pagamento'}
-                    </button>
-                  )}
+                  {loan.status === 'open' &&
+                    (loan.has_materialized_installments ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenHistory(loan)}
+                        className={cn(
+                          'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 cursor-pointer',
+                          isLent
+                            ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                            : loansTheme.cta,
+                        )}
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                        Ver parcelas / Efetivar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPayment(loan)}
+                        className={cn(
+                          'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 cursor-pointer',
+                          isLent
+                            ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                            : loansTheme.cta,
+                        )}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {isLent
+                          ? 'Registrar recebimento'
+                          : 'Registrar pagamento'}
+                      </button>
+                    ))}
                 </div>
               </Card>
             );
@@ -773,7 +901,7 @@ export function LoansPage() {
         </div>
       )}
 
-      {/* Drawer Histórico (antes do modal de pagamento para sobreposição correta) */}
+      {/* Drawer Parcelas / Histórico (antes do modal de pagamento para sobreposição correta) */}
       <LoanHistoryDrawer
         loanId={historyLoanId}
         open={historyOpen}
@@ -792,7 +920,7 @@ export function LoansPage() {
         defaultDirection={activeTab === 'borrowed_open' ? 'borrowed' : 'lent'}
       />
 
-      {/* Modal Registrar Pagamento / Recebimento */}
+      {/* Modal Registrar Pagamento / Recebimento (empréstimos legados) */}
       <LoanPaymentDialog
         open={paymentOpen}
         onOpenChange={setPaymentOpen}
@@ -806,7 +934,11 @@ export function LoansPage() {
           if (!nextOpen) setDeletingLoan(null);
         }}
         title="Excluir empréstimo"
-        description="Esta ação remove o empréstimo e o histórico de pagamentos vinculados."
+        description={
+          deletingLoan?.has_materialized_installments
+            ? 'Esta ação remove o empréstimo e todas as parcelas geradas vinculadas a ele.'
+            : 'Esta ação remove o empréstimo e o histórico de pagamentos manuais vinculados.'
+        }
         className="max-w-md"
       >
         <div className="space-y-4">
@@ -815,7 +947,10 @@ export function LoansPage() {
             <strong className="font-semibold text-slate-900 dark:text-slate-100">
               {deletingLoan?.counterparty_name}
             </strong>
-            ? Lançamentos já criados nas contas bancárias permanecerão intactos.
+            ?{' '}
+            {deletingLoan?.has_materialized_installments
+              ? 'As parcelas geradas nos Lançamentos para este empréstimo também serão removidas e o saldo das contas será recalculado.'
+              : 'Lançamentos avulsos já criados nas contas bancárias permanecerão intactos.'}
           </p>
           <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
             <Button

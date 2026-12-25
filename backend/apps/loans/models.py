@@ -13,10 +13,36 @@ class LoanStatus(models.TextChoices):
     CANCELLED = 'cancelled', 'Cancelado'
 
 
+class LoanCetMode(models.TextChoices):
+    MONTHLY = 'monthly', 'CET Mensal (% a.m.)'
+    ANNUAL = 'annual', 'CET Anual (% a.a.)'
+
+
 class Loan(models.Model):
     profile = models.ForeignKey(
         'profiles.Profile',
         on_delete=models.PROTECT,
+        related_name='loans',
+    )
+    account = models.ForeignKey(
+        'accounts.Account',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='loans',
+    )
+    category = models.ForeignKey(
+        'categories.Category',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='loans',
+    )
+    recurrence_rule = models.ForeignKey(
+        'transactions.RecurrenceRule',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='loans',
     )
     direction = models.CharField(
@@ -26,11 +52,17 @@ class Loan(models.Model):
     counterparty_name = models.CharField(max_length=120)
     description = models.CharField(max_length=200, blank=True, default='')
     principal_cents = models.BigIntegerField()
+    cet_mode = models.CharField(
+        max_length=10,
+        choices=LoanCetMode.choices,
+        default=LoanCetMode.MONTHLY,
+    )
     interest_rate_bps = models.PositiveIntegerField(null=True, blank=True)
     total_expected_cents = models.BigIntegerField()
     start_date = models.DateField()
     due_date = models.DateField(null=True, blank=True)
     installments_count = models.PositiveIntegerField(default=1)
+    start_installment = models.PositiveIntegerField(default=1)
     status = models.CharField(
         max_length=12,
         choices=LoanStatus.choices,
@@ -58,6 +90,13 @@ class Loan(models.Model):
             models.CheckConstraint(
                 condition=Q(installments_count__gte=1),
                 name='ck_loan_installments_gte_1',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(start_installment__gte=1)
+                    & Q(start_installment__lte=F('installments_count'))
+                ),
+                name='ck_loan_start_inst_range',
             ),
         ]
         indexes = [

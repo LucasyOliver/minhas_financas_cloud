@@ -7,6 +7,7 @@ from apps.loans.schemas import (
     LoanCreateIn,
     LoanDetailOut,
     LoanDirectionFilter,
+    LoanInstallmentToggleIn,
     LoanOut,
     LoanPatchIn,
     LoanPaymentIn,
@@ -103,6 +104,26 @@ def update_loan_status(
     return services.update_loan_status(
         profile_id=resolved_profile_id,
         loan_id=loan_id,
+        payload=payload,
+    )
+
+
+@router.post(
+    '/{loan_id}/installments/{transaction_id}/toggle-effective',
+    response=LoanDetailOut,
+)
+def toggle_loan_installment_effective(
+    request: HttpRequest,
+    loan_id: int,
+    transaction_id: int,
+    payload: LoanInstallmentToggleIn | None = None,
+    profile_id: int | None = None,
+):
+    resolved_profile_id = resolve_profile_id(request, profile_id=profile_id)
+    return services.toggle_loan_installment_effective(
+        profile_id=resolved_profile_id,
+        loan_id=loan_id,
+        transaction_id=transaction_id,
         payload=payload,
     )
 

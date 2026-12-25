@@ -127,6 +127,14 @@ def _recompute_invoices(invoice_ids: set[int]) -> None:
         recompute_invoice_state(inv)
 
 
+def _sync_loans_for_rules(profile_id: int, rule_ids: set[int]) -> None:
+    if not rule_ids:
+        return
+    from apps.loans.services import sync_loans_for_recurrence_rules
+
+    sync_loans_for_recurrence_rules(profile_id, rule_ids)
+
+
 def _assert_tx_mutable(tx: Transaction) -> None:
     if tx.type == TransactionType.INVOICE_PAYMENT:
         raise DomainError(
@@ -1170,6 +1178,8 @@ def update_transaction(
         if tag_ids is not None:
             _replace_transaction_tags([tx.id], tag_ids)
         _recompute_invoices(touched_invoice_ids)
+        if 'is_effective' in changes and tx.recurrence_rule_id is not None:
+            _sync_loans_for_rules(profile_id, {tx.recurrence_rule_id})
         return _serialize_transaction(
             _get_transaction_or_404(profile_id, tx.id)
         )
@@ -1379,6 +1389,8 @@ def update_transaction(
             ).values_list('invoice_id', flat=True)
         )
         _recompute_invoices(touched_invoice_ids)
+        if 'is_effective' in changes and tx.recurrence_rule_id is not None:
+            _sync_loans_for_rules(profile_id, {tx.recurrence_rule_id})
         return _serialize_transaction(
             _get_transaction_or_404(profile_id, tx.id)
         )
@@ -1411,6 +1423,8 @@ def update_transaction(
         ).values_list('invoice_id', flat=True)
     )
     _recompute_invoices(touched_invoice_ids)
+    if 'is_effective' in changes and rule.id is not None:
+        _sync_loans_for_rules(profile_id, {rule.id})
     return _serialize_transaction(_get_transaction_or_404(profile_id, tx.id))
 
 
@@ -1438,6 +1452,7 @@ def delete_transaction(
         touched_invoice_ids: set[int] = set()
         if tx.invoice_id is not None:
             touched_invoice_ids.add(tx.invoice_id)
+        touched_rule_id = tx.recurrence_rule_id
 
         if tx.recurrence_rule_id is None or scope == 'only_this':
             if (
@@ -1521,6 +1536,8 @@ def delete_transaction(
             rule.delete()
 
         _recompute_invoices(touched_invoice_ids)
+        if touched_rule_id is not None and scope != 'all':
+            _sync_loans_for_rules(profile_id, {touched_rule_id})
 
     for rel_path in attachment_paths:
         delete_attachment_file(rel_path)
@@ -1558,6 +1575,8 @@ def toggle_effective(
     else:
         tx.date_effective = None
     tx.save(update_fields=['is_effective', 'date_effective', 'updated_at'])
+    if tx.recurrence_rule_id is not None:
+        _sync_loans_for_rules(profile_id, {tx.recurrence_rule_id})
     return _serialize_transaction(_get_transaction_or_404(profile_id, tx.id))
 
 
@@ -1584,6 +1603,7 @@ def batch_effective(
         )
 
     now = timezone.now()
+    touched_rule_ids: set[int] = set()
     for tx in txs:
         tx.is_effective = payload.is_effective
         if payload.is_effective:
@@ -1591,11 +1611,14 @@ def batch_effective(
         else:
             tx.date_effective = None
         tx.updated_at = now
+        if tx.recurrence_rule_id is not None:
+            touched_rule_ids.add(tx.recurrence_rule_id)
 
     Transaction.objects.bulk_update(
         txs,
         ['is_effective', 'date_effective', 'updated_at'],
     )
+    _sync_loans_for_rules(profile_id, touched_rule_ids)
     by_id = {tx.id: tx for tx in txs}
     return [_serialize_transaction(by_id[tx_id]) for tx_id in unique_ids]
 
@@ -1816,11 +1839,14 @@ def batch_delete_transactions(
                 )
 
         touched_invoice_ids: set[int] = set()
+        touched_rule_ids: set[int] = set()
         exceptions_to_create: list[RecurrenceException] = []
 
         for tx in txs:
             if tx.invoice_id is not None:
                 touched_invoice_ids.add(tx.invoice_id)
+            if tx.recurrence_rule_id is not None:
+                touched_rule_ids.add(tx.recurrence_rule_id)
             if tx.attachment_path:
                 attachment_paths.append(tx.attachment_path)
             if (
@@ -1849,6 +1875,7 @@ def batch_delete_transactions(
         ).delete()
 
         _recompute_invoices(touched_invoice_ids)
+        _sync_loans_for_rules(profile_id, touched_rule_ids)
 
     for rel_path in attachment_paths:
         delete_attachment_file(rel_path)

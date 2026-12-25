@@ -3,6 +3,7 @@ import type {
   LoanCreateIn,
   LoanDetailOut,
   LoanDirectionFilter,
+  LoanInstallmentToggleIn,
   LoanOut,
   LoanPatchIn,
   LoanPaymentIn,
@@ -52,6 +53,19 @@ export const loansApi = {
       method: 'POST',
       body: payload,
     }),
+
+  toggleInstallmentEffective: (
+    loanId: number,
+    transactionId: number,
+    payload?: LoanInstallmentToggleIn,
+  ) =>
+    apiRequest<LoanDetailOut>(
+      `/loans/${loanId}/installments/${transactionId}/toggle-effective`,
+      {
+        method: 'POST',
+        body: payload ?? {},
+      },
+    ),
 
   addPayment: (loanId: number, payload: LoanPaymentIn) =>
     apiRequest<LoanPaymentResultOut>(`/loans/${loanId}/payments`, {

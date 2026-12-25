@@ -34,6 +34,7 @@ function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['reports'] });
   queryClient.invalidateQueries({ queryKey: ['categories'] });
   queryClient.invalidateQueries({ queryKey: ['tags'] });
+  queryClient.invalidateQueries({ queryKey: ['loans'] });
 }
 
 export function useTransactions(params: TransactionsListParams = {}) {

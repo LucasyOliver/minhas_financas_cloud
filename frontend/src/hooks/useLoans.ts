@@ -9,6 +9,7 @@ import { loansApi, type LoansListParams } from '@/api/loans';
 import { useAppState } from '@/stores/appStore';
 import type {
   LoanCreateIn,
+  LoanInstallmentToggleIn,
   LoanPatchIn,
   LoanPaymentIn,
   LoanStatusIn,
@@ -24,11 +25,12 @@ function invalidateLoanBaseQueries(queryClient: QueryClient) {
 
 function invalidateLoanFinancialQueries(queryClient: QueryClient) {
   invalidateLoanBaseQueries(queryClient);
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
   queryClient.invalidateQueries({ queryKey: ['transactions'] });
+  queryClient.invalidateQueries({ queryKey: ['accounts'] });
   queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   queryClient.invalidateQueries({ queryKey: ['balance-breakdown'] });
   queryClient.invalidateQueries({ queryKey: ['analytics'] });
+  queryClient.invalidateQueries({ queryKey: ['categories'] });
   queryClient.invalidateQueries({ queryKey: ['budgets'] });
   queryClient.invalidateQueries({ queryKey: ['reports'] });
 }
@@ -55,7 +57,7 @@ export function useCreateLoan() {
   return useMutation({
     mutationFn: (payload: LoanCreateIn) => loansApi.create(payload),
     onSuccess: () => {
-      invalidateLoanBaseQueries(queryClient);
+      invalidateLoanFinancialQueries(queryClient);
     },
   });
 }
@@ -66,7 +68,7 @@ export function useUpdateLoan() {
     mutationFn: ({ id, payload }: { id: number; payload: LoanPatchIn }) =>
       loansApi.update(id, payload),
     onSuccess: () => {
-      invalidateLoanBaseQueries(queryClient);
+      invalidateLoanFinancialQueries(queryClient);
     },
   });
 }
@@ -76,7 +78,7 @@ export function useDeleteLoan() {
   return useMutation({
     mutationFn: (id: number) => loansApi.remove(id),
     onSuccess: () => {
-      invalidateLoanBaseQueries(queryClient);
+      invalidateLoanFinancialQueries(queryClient);
     },
   });
 }
@@ -87,7 +89,31 @@ export function useUpdateLoanStatus() {
     mutationFn: ({ id, payload }: { id: number; payload: LoanStatusIn }) =>
       loansApi.updateStatus(id, payload),
     onSuccess: () => {
-      invalidateLoanBaseQueries(queryClient);
+      invalidateLoanFinancialQueries(queryClient);
+    },
+  });
+}
+
+export function useToggleLoanInstallmentEffective() {
+  const queryClient = useQueryClient();
+  const { activeProfileId } = useAppState();
+  return useMutation({
+    mutationFn: ({
+      loanId,
+      transactionId,
+      payload,
+    }: {
+      loanId: number;
+      transactionId: number;
+      payload?: LoanInstallmentToggleIn;
+    }) =>
+      loansApi.toggleInstallmentEffective(loanId, transactionId, payload),
+    onSuccess: (updatedDetail, variables) => {
+      queryClient.setQueryData(
+        [...loansQueryKey(activeProfileId), 'detail', variables.loanId],
+        updatedDetail,
+      );
+      invalidateLoanFinancialQueries(queryClient);
     },
   });
 }
@@ -103,7 +129,10 @@ export function useAddLoanPayment() {
       payload: LoanPaymentIn;
     }) => loansApi.addPayment(loanId, payload),
     onSuccess: (_data, variables) => {
-      if (variables.payload.create_transaction) {
+      if (
+        variables.payload.create_transaction ||
+        variables.payload.transaction_id != null
+      ) {
         invalidateLoanFinancialQueries(queryClient);
       } else {
         invalidateLoanBaseQueries(queryClient);
@@ -123,7 +152,7 @@ export function useRemoveLoanPayment() {
       paymentId: number;
     }) => loansApi.removePayment(loanId, paymentId),
     onSuccess: () => {
-      invalidateLoanBaseQueries(queryClient);
+      invalidateLoanFinancialQueries(queryClient);
     },
   });
 }

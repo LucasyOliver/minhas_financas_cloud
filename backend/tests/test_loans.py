@@ -4,9 +4,23 @@ from datetime import date, timedelta
 
 import pytest
 from apps.accounts.models import Account
+from apps.backups import importer
+from apps.categories.models import Category, CategoryType
 from apps.loans.admin import LoanAdmin, LoanPaymentAdmin
-from apps.loans.models import Loan, LoanDirection, LoanPayment, LoanStatus
-from apps.transactions.models import Transaction, TransactionType
+from apps.loans.models import (
+    Loan,
+    LoanCetMode,
+    LoanDirection,
+    LoanPayment,
+    LoanStatus,
+)
+from apps.loans.services import add_months_clamped, calculate_loan_schedule
+from apps.transactions.models import (
+    RecurrenceRule,
+    RecurrenceType,
+    Transaction,
+    TransactionType,
+)
 from django.db import connection
 from django.db.models.deletion import ProtectedError
 from django.test.utils import CaptureQueriesContext
@@ -835,3 +849,898 @@ def test_loans_patch_auto_settle_reopen_and_query_param_profile(
         ).status_code
         == 404
     )
+
+
+def test_calculate_loan_schedule_cet_monthly_vs_annual_and_override() -> None:
+    # 1) 2,00% a.m. em 12x de R$ 1.000,00 pela Tabela Price
+    monthly = calculate_loan_schedule(
+        principal_cents=100000,
+        installments_count=12,
+        cet_mode=LoanCetMode.MONTHLY,
+        cet_rate_bps=200,
+    )
+    assert monthly.cet_monthly_bps == 200
+    assert monthly.cet_annual_bps == 2682
+    assert monthly.installment_cents == 9456
+    assert monthly.total_expected_cents == 113472
+    assert monthly.total_interest_cents == 13472
+    assert len(monthly.installment_amounts) == 12
+    assert sum(monthly.installment_amounts) == 113472
+    assert all(val == 9456 for val in monthly.installment_amounts)
+
+    # 2) 26,82% a.a. equivalente -> mesmo PMT e taxa mensal = 200 bps
+    annual = calculate_loan_schedule(
+        principal_cents=100000,
+        installments_count=12,
+        cet_mode=LoanCetMode.ANNUAL,
+        cet_rate_bps=2682,
+    )
+    assert annual.cet_monthly_bps == 200
+    assert annual.cet_annual_bps == 2682
+    assert annual.installment_cents == 9456
+    assert annual.total_expected_cents == 113472
+    assert annual.total_interest_cents == 13472
+    assert sum(annual.installment_amounts) == 113472
+
+    # 3) 1,99% a.m. -> 26,68% a.a.
+    rate_199 = calculate_loan_schedule(
+        100000,
+        10,
+        'monthly',
+        199,
+    )
+    assert rate_199.cet_monthly_bps == 199
+    assert rate_199.cet_annual_bps == 2668
+
+    # 4) Taxa 0 ou None -> distribui principal exato com resto nos primeiros
+    zero_rate = calculate_loan_schedule(
+        principal_cents=100000,
+        installments_count=3,
+        cet_mode='monthly',
+        cet_rate_bps=0,
+    )
+    assert zero_rate.cet_monthly_bps == 0
+    assert zero_rate.cet_annual_bps == 0
+    assert zero_rate.total_expected_cents == 100000
+    assert zero_rate.total_interest_cents == 0
+    assert zero_rate.installment_amounts == (33334, 33333, 33333)
+    assert sum(zero_rate.installment_amounts) == 100000
+
+    none_rate = calculate_loan_schedule(
+        principal_cents=100000,
+        installments_count=6,
+        cet_mode='annual',
+        cet_rate_bps=None,
+    )
+    assert none_rate.cet_monthly_bps is None
+    assert none_rate.cet_annual_bps is None
+    assert none_rate.total_expected_cents == 100000
+    assert none_rate.installment_amounts == (
+        16667,
+        16667,
+        16667,
+        16667,
+        16666,
+        16666,
+    )
+    assert sum(none_rate.installment_amounts) == 100000
+
+    # 5) Override manual de contrato bancário (IOF/TAC)
+    override = calculate_loan_schedule(
+        principal_cents=100000,
+        installments_count=7,
+        cet_mode='annual',
+        cet_rate_bps=2682,
+        total_expected_cents_override=120000,
+    )
+    assert override.cet_monthly_bps == 200
+    assert override.cet_annual_bps == 2682
+    assert override.total_expected_cents == 120000
+    assert override.total_interest_cents == 20000
+    assert sum(override.installment_amounts) == 120000
+    assert override.installment_amounts == (
+        17143,
+        17143,
+        17143,
+        17143,
+        17143,
+        17143,
+        17142,
+    )
+
+    # 6) Clamp de datas em fim de mês (31/jan -> 28/fev -> 31/mar -> 30/abr)
+    assert add_months_clamped(date(2026, 1, 31), 0) == date(2026, 1, 31)
+    assert add_months_clamped(date(2026, 1, 31), 1) == date(2026, 2, 28)
+    assert add_months_clamped(date(2026, 1, 31), 2) == date(2026, 3, 31)
+    assert add_months_clamped(date(2026, 1, 31), 3) == date(2026, 4, 30)
+
+
+@pytest.mark.django_db
+def test_borrowed_loan_installments_category_dashboard_projection_and_reports(
+    api_client,
+    json_request,
+    default_profile,
+    profile_headers,
+) -> None:
+    headers = profile_headers(default_profile)
+    acc = _create_account(
+        json_request,
+        headers,
+        'Conta Corrente Principal',
+        initial_balance_cents=500000,
+    )
+
+    # Validação de start_installment fora da faixa
+    bad_start = json_request(
+        'post',
+        '/api/v1/loans',
+        payload={
+            'direction': 'borrowed',
+            'counterparty_name': 'Banco Inter',
+            'principal_cents': 100000,
+            'installments_count': 6,
+            'start_installment': 7,
+            'start_date': '2026-06-01',
+            'account_id': acc['id'],
+        },
+        headers=headers,
+    )
+    assert bad_start.status_code == 400
+    assert bad_start.json()['code'] == 'INVALID_START_INSTALLMENT'
+
+    # Empréstimo BORROWED 12x a partir da parcela 4 com CET 2,00% a.m.
+    created = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Banco Inter',
+            'description': 'Empréstimo pessoal',
+            'principal_cents': 100000,
+            'cet_mode': 'monthly',
+            'interest_rate_bps': 200,
+            'start_date': '2026-06-01',
+            'due_date': '2026-06-10',
+            'installments_count': 12,
+            'start_installment': 4,
+            'account_id': acc['id'],
+            'notes': 'Contrato #1234',
+        },
+    )
+
+    assert created['cet_mode'] == 'monthly'
+    assert created['cet_monthly_bps'] == 200
+    assert created['cet_annual_bps'] == 2682
+    assert created['installment_cents'] == 9456
+    assert created['total_expected_cents'] == 113472
+    assert created['total_interest_cents'] == 13472
+    assert created['installments_count'] == 12
+    assert created['start_installment'] == 4
+    assert created['generated_installments_count'] == 9
+    assert created['paid_installments_count'] == 3
+    assert created['paid_cents'] == 28368
+    assert created['remaining_cents'] == 85104
+    assert created['progress_percent'] == 25.0
+    assert created['has_materialized_installments'] is True
+    assert created['account_id'] == acc['id']
+    assert created['account_name'] == 'Conta Corrente Principal'
+    assert created['category_name'] == 'Empréstimos'
+    assert created['category_icon'] == '🤝'
+    assert created['category_color'] == '#0E7490'
+    assert created['final_due_date'] == '2027-02-10'
+
+    # Categoria especial criada automaticamente como raiz expense
+    special_cat = Category.objects.get(pk=created['category_id'])
+    assert special_cat.parent_id is None
+    assert special_cat.type == CategoryType.EXPENSE
+    assert special_cat.name == 'Empréstimos'
+    assert special_cat.icon == '🤝'
+    assert special_cat.color == '#0E7490'
+
+    # Exatamente 9 transações materializadas (4/12..12/12)
+    loan_obj = Loan.objects.get(pk=created['id'])
+    assert loan_obj.recurrence_rule_id is not None
+    txs = list(
+        Transaction.objects.filter(
+            recurrence_rule_id=loan_obj.recurrence_rule_id
+        ).order_by('installment_number')
+    )
+    assert len(txs) == 9
+    assert [tx.installment_number for tx in txs] == list(range(4, 13))
+    assert all(tx.installment_total == 12 for tx in txs)
+    assert all(tx.type == TransactionType.EXPENSE for tx in txs)
+    assert all(tx.recurrence_type == RecurrenceType.INSTALLMENT for tx in txs)
+    assert all(tx.is_effective is False for tx in txs)
+    assert all(tx.date_effective is None for tx in txs)
+    assert all(tx.amount_cents == 9456 for tx in txs)
+    assert all(
+        tx.description == 'Banco Inter — Empréstimo pessoal' for tx in txs
+    )
+    assert txs[0].date_due == date(2026, 6, 10)
+    assert txs[-1].date_due == date(2027, 2, 10)
+
+    # 1) Impacto em GET /api/v1/transactions
+    tx_list = api_client.get(
+        '/api/v1/transactions?year=2026&month=6',
+        headers=headers,
+    )
+    assert tx_list.status_code == 200
+    tx_items = tx_list.json()['items']
+    assert len(tx_items) == 1
+    assert tx_items[0]['id'] == txs[0].id
+    assert tx_items[0]['category_name'] == 'Empréstimos'
+    assert tx_items[0]['recurrence_type'] == 'installment'
+    assert tx_items[0]['installment_number'] == 4
+    assert tx_items[0]['installment_total'] == 12
+
+    # 2) Impacto em GET /api/v1/dashboard (projected_cents, Waffle, Treemap)
+    dash = api_client.get(
+        '/api/v1/dashboard?year=2026&month=6&include_pending=true',
+        headers=headers,
+    )
+    assert dash.status_code == 200
+    dash_data = dash.json()
+    assert dash_data['balance_timeline']['projected_cents'] == 500000 - 9456
+    assert dash_data['expenses_by_recurrence']['installment_cents'] == 9456
+    cat_names = {
+        c['name']: c['total_cents'] for c in dash_data['category_ranking']
+    }
+    assert cat_names['Empréstimos'] == 9456
+
+    # 3) Impacto em GET /api/v1/dashboard/balance-breakdown
+    breakdown = api_client.get(
+        '/api/v1/dashboard/balance-breakdown?year=2026&month=6',
+        headers=headers,
+    )
+    assert breakdown.status_code == 200
+    bd = breakdown.json()
+    assert bd['pending_expense_cents'] == 9456
+    assert bd['projected_balance_cents'] == 500000 - 9456
+
+    # 4) Impacto em GET /api/v1/analytics/projection (Projeção 12 meses!)
+    proj = api_client.get(
+        '/api/v1/analytics/projection?year=2026&month=6&months=12'
+        '&include_budgets=false',
+        headers=headers,
+    )
+    assert proj.status_code == 200
+    points = proj.json()['points']
+    assert len(points) == 12
+    for idx in range(9):
+        assert points[idx]['materialized_expense_cents'] == 9456
+    for idx in range(9, 12):
+        assert points[idx]['materialized_expense_cents'] == 0
+    assert proj.json()['ending_balance_cents'] == 500000 - 85104
+
+    # 5) Impacto em POST /api/v1/reports/query (categoria Empréstimos)
+    rep = json_request(
+        'post',
+        '/api/v1/reports/query',
+        payload={
+            'report_type': 'expense',
+            'date_start': '2026-06-01',
+            'date_end': '2027-03-01',
+            'group_by': 'category',
+            'category_ids': [special_cat.id],
+        },
+        headers=headers,
+    )
+    assert rep.status_code == 200
+    rep_data = rep.json()
+    assert rep_data['total_cents'] == 85104
+    assert rep_data['groups'][0]['label'] == 'Empréstimos'
+    assert rep_data['groups'][0]['transaction_count'] == 9
+
+    # 6) Reutilização da categoria 'Empréstimos' (inclusive se arquivada)
+    special_cat.is_archived = True
+    special_cat.save(update_fields=['is_archived'])
+    second_loan = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Financeira B',
+            'principal_cents': 50000,
+            'start_date': '2026-07-01',
+            'installments_count': 1,
+            'account_id': acc['id'],
+        },
+    )
+    assert second_loan['category_id'] == special_cat.id
+    assert second_loan['generated_installments_count'] == 1
+    special_cat.refresh_from_db()
+    assert special_cat.is_archived is False
+    assert (
+        Category.objects.filter(
+            profile=default_profile,
+            parent__isnull=True,
+            type=CategoryType.EXPENSE,
+            name='Empréstimos',
+        ).count()
+        == 1
+    )
+
+
+@pytest.mark.django_db
+def test_lent_loan_income_installments_and_bidirectional_sync(
+    api_client,
+    json_request,
+    default_profile,
+    profile_headers,
+) -> None:
+    headers = profile_headers(default_profile)
+    acc = _create_account(
+        json_request,
+        headers,
+        'Conta Nubank',
+        initial_balance_cents=100000,
+    )
+
+    # Empréstimo LENT 3x com CET Anual 26,82% (equivale a 2,00% a.m.)
+    created = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'lent',
+            'counterparty_name': 'Carlos Mendes',
+            'principal_cents': 300000,
+            'cet_mode': 'annual',
+            'interest_rate_bps': 2682,
+            'start_date': '2026-06-01',
+            'due_date': '2026-06-15',
+            'installments_count': 3,
+            'start_installment': 1,
+            'account_id': acc['id'],
+        },
+    )
+    assert created['cet_mode'] == 'annual'
+    assert created['cet_annual_bps'] == 2682
+    assert created['cet_monthly_bps'] == 200
+    assert created['category_name'] == 'Empréstimos'
+    assert created['category_icon'] == '🤝'
+    income_cat = Category.objects.get(pk=created['category_id'])
+    assert income_cat.type == CategoryType.INCOME
+
+    detail_res = api_client.get(
+        f'/api/v1/loans/{created["id"]}',
+        headers=headers,
+    )
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert len(detail['installments']) == 3
+    tx1_id = detail['installments'][0]['transaction_id']
+    tx2_id = detail['installments'][1]['transaction_id']
+    tx3_id = detail['installments'][2]['transaction_id']
+    inst_amount = detail['installments'][0]['amount_cents']
+    assert detail['installments'][0]['description'] == (
+        'Empréstimo · Carlos Mendes'
+    )
+    assert Transaction.objects.get(pk=tx1_id).type == TransactionType.INCOME
+
+    # Projeção reflete receita parcelada nos 3 meses
+    proj = api_client.get(
+        '/api/v1/analytics/projection?year=2026&month=6&months=4'
+        '&include_budgets=false',
+        headers=headers,
+    ).json()
+    assert [p['materialized_income_cents'] for p in proj['points']] == [
+        inst_amount,
+        inst_amount,
+        inst_amount,
+        0,
+    ]
+
+    # 1) Efetivar parcela 1/3 via /api/v1/transactions/{id}/toggle-effective
+    t1 = api_client.post(
+        f'/api/v1/transactions/{tx1_id}/toggle-effective',
+        data='null',
+        content_type='application/json',
+        headers=headers,
+    )
+    assert t1.status_code == 200
+    assert t1.json()['is_effective'] is True
+
+    after_t1 = api_client.get(
+        f'/api/v1/loans/{created["id"]}',
+        headers=headers,
+    ).json()
+    assert after_t1['paid_cents'] == inst_amount
+    assert after_t1['remaining_cents'] == inst_amount * 2
+    assert after_t1['paid_installments_count'] == 1
+    assert after_t1['payments_count'] == 1
+    assert after_t1['status'] == 'open'
+    assert after_t1['installments'][0]['is_effective'] is True
+
+    # 2) Efetivar parcela 2/3 via /api/v1/loans/{id}/installments/{tx}/toggle
+    t2 = json_request(
+        'post',
+        f'/api/v1/loans/{created["id"]}/installments/{tx2_id}/toggle-effective',
+        payload={'payment_date': '2026-07-12'},
+        headers=headers,
+    )
+    assert t2.status_code == 200
+    t2_data = t2.json()
+    assert t2_data['paid_cents'] == inst_amount * 2
+    assert t2_data['remaining_cents'] == inst_amount
+    assert t2_data['paid_installments_count'] == 2
+    assert t2_data['status'] == 'open'
+    tx2_obj = Transaction.objects.get(pk=tx2_id)
+    assert tx2_obj.is_effective is True
+    assert tx2_obj.date_effective == date(2026, 7, 12)
+
+    # 3) Tentar pagar com valor errado em POST /payments -> bloqueio claro
+    bad_pay = json_request(
+        'post',
+        f'/api/v1/loans/{created["id"]}/payments',
+        payload={'amount_cents': 1000, 'payment_date': '2026-08-15'},
+        headers=headers,
+    )
+    assert bad_pay.status_code == 400
+    assert bad_pay.json()['code'] == 'INSTALLMENT_AMOUNT_MISMATCH'
+
+    # 4) Efetivar última parcela 3/3 via /loans/.../toggle-effective -> paid!
+    t3 = api_client.post(
+        f'/api/v1/loans/{created["id"]}/installments/{tx3_id}/toggle-effective',
+        data='',
+        content_type='application/json',
+        headers=headers,
+    )
+    assert t3.status_code == 200
+    t3_data = t3.json()
+    assert t3_data['status'] == 'paid'
+    assert t3_data['paid_at'] is not None
+    assert t3_data['remaining_cents'] == 0
+    assert t3_data['paid_cents'] == inst_amount * 3
+    assert t3_data['paid_installments_count'] == 3
+    assert t3_data['progress_percent'] == 100.0
+    # Verifica persistência no banco (ZERO dupla contagem)
+    assert Loan.objects.get(pk=created['id']).status == LoanStatus.PAID
+    assert (
+        Transaction.objects.filter(
+            recurrence_rule_id=Loan.objects.get(
+                pk=created['id']
+            ).recurrence_rule_id
+        ).count()
+        == 3
+    )
+
+    # 5) Estornar parcela 3/3 via /transactions/{id}/toggle-effective -> open!
+    revert_t3 = api_client.post(
+        f'/api/v1/transactions/{tx3_id}/toggle-effective',
+        data='null',
+        content_type='application/json',
+        headers=headers,
+    )
+    assert revert_t3.status_code == 200
+    assert revert_t3.json()['is_effective'] is False
+    reopened = api_client.get(
+        f'/api/v1/loans/{created["id"]}',
+        headers=headers,
+    ).json()
+    assert reopened['status'] == 'open'
+    assert reopened['paid_at'] is None
+    assert reopened['remaining_cents'] == inst_amount
+    assert Loan.objects.get(pk=created['id']).status == LoanStatus.OPEN
+
+    # 6) Efetivar parcela 3/3 via POST /payments (valor exato) sem duplicar tx
+    exact_pay = json_request(
+        'post',
+        f'/api/v1/loans/{created["id"]}/payments',
+        payload={
+            'amount_cents': inst_amount,
+            'payment_date': '2026-08-15',
+            'transaction_id': tx3_id,
+        },
+        headers=headers,
+    )
+    assert exact_pay.status_code == 201
+    ep_data = exact_pay.json()
+    assert ep_data['loan']['status'] == 'paid'
+    assert ep_data['loan']['paid_cents'] == inst_amount * 3
+    assert ep_data['loan']['remaining_cents'] == 0
+    assert ep_data['payment']['transaction_id'] == tx3_id
+    assert (
+        Transaction.objects.filter(
+            recurrence_rule_id=Loan.objects.get(
+                pk=created['id']
+            ).recurrence_rule_id
+        ).count()
+        == 3
+    )
+
+    # Remover o LoanPayment estorna a parcela vinculada e reabre o empréstimo
+    del_ep = api_client.delete(
+        f'/api/v1/loans/{created["id"]}/payments/{ep_data["payment"]["id"]}',
+        headers=headers,
+    )
+    assert del_ep.status_code == 200
+    assert del_ep.json()['status'] == 'open'
+    assert Transaction.objects.get(pk=tx3_id).is_effective is False
+
+    # 7) batch-effective em /api/v1/transactions também auto-quita o empréstimo
+    batch_res = json_request(
+        'post',
+        '/api/v1/transactions/batch-effective',
+        payload={'transaction_ids': [tx3_id], 'is_effective': True},
+        headers=headers,
+    )
+    assert batch_res.status_code == 200
+    assert Loan.objects.get(pk=created['id']).status == LoanStatus.PAID
+
+    # 8) Erros em toggle-effective (parcela inexistente)
+    missing_inst = json_request(
+        'post',
+        f'/api/v1/loans/{created["id"]}/installments/999999/toggle-effective',
+        payload={},
+        headers=headers,
+    )
+    assert missing_inst.status_code == 404
+    assert missing_inst.json()['code'] == 'INSTALLMENT_NOT_FOUND'
+
+
+@pytest.mark.django_db
+def test_integrated_loan_patch_cancel_delete_overdue_protect_and_n_plus_one(
+    api_client,
+    json_request,
+    default_profile,
+    profile_headers,
+) -> None:
+    headers = profile_headers(default_profile)
+    acc1 = _create_account(
+        json_request,
+        headers,
+        'Conta 1',
+        initial_balance_cents=200000,
+    )
+    acc2 = _create_account(
+        json_request,
+        headers,
+        'Conta 2',
+        initial_balance_cents=100000,
+    )
+    custom_cat = _create_category(
+        json_request,
+        headers,
+        'Financiamento Carro',
+        cat_type='expense',
+    )
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+
+    # Criar empréstimo integrado com parcela 1 vencida ontem -> is_overdue True
+    loan = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Banco Alpha',
+            'description': 'Financiamento',
+            'principal_cents': 120000,
+            'start_date': yesterday.isoformat(),
+            'due_date': yesterday.isoformat(),
+            'installments_count': 4,
+            'start_installment': 1,
+            'account_id': acc1['id'],
+        },
+    )
+    assert loan['is_overdue'] is True
+
+    # PATCH estrutural sem nenhuma parcela efetivada -> recria agenda!
+    rebuilt = json_request(
+        'patch',
+        f'/api/v1/loans/{loan["id"]}',
+        payload={
+            'account_id': acc2['id'],
+            'principal_cents': 150000,
+            'cet_mode': 'monthly',
+            'interest_rate_bps': 200,
+            'installments_count': 6,
+            'start_installment': 2,
+            'due_date': (today + timedelta(days=10)).isoformat(),
+        },
+        headers=headers,
+    )
+    assert rebuilt.status_code == 200
+    rebuilt_data = rebuilt.json()
+    assert rebuilt_data['account_id'] == acc2['id']
+    assert rebuilt_data['installments_count'] == 6
+    assert rebuilt_data['start_installment'] == 2
+    assert rebuilt_data['generated_installments_count'] == 5
+    assert rebuilt_data['is_overdue'] is False
+
+    loan_obj = Loan.objects.get(pk=loan['id'])
+    rule_id = loan_obj.recurrence_rule_id
+    assert rule_id is not None
+    txs = list(
+        Transaction.objects.filter(recurrence_rule_id=rule_id).order_by(
+            'installment_number'
+        )
+    )
+    assert len(txs) == 5
+    assert [t.installment_number for t in txs] == [2, 3, 4, 5, 6]
+    assert all(t.account_id == acc2['id'] for t in txs)
+
+    # Efetivar parcela 2/6
+    eff_res = json_request(
+        'post',
+        f'/api/v1/loans/{loan["id"]}/installments/{txs[0].id}/toggle-effective',
+        payload={},
+        headers=headers,
+    )
+    assert eff_res.status_code == 200
+    assert eff_res.json()['installments'][0]['is_effective'] is True
+
+    # PATCH estrutural agora bloqueia com LOAN_HAS_EFFECTIVE_INSTALLMENTS
+    blocked = json_request(
+        'patch',
+        f'/api/v1/loans/{loan["id"]}',
+        payload={'principal_cents': 200000},
+        headers=headers,
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()['code'] == 'LOAN_HAS_EFFECTIVE_INSTALLMENTS'
+
+    # PATCH de metadados sincroniza apenas parcelas PENDENTES
+    meta_patch = json_request(
+        'patch',
+        f'/api/v1/loans/{loan["id"]}',
+        payload={
+            'counterparty_name': 'Banco Beta',
+            'description': 'Renegociado',
+            'category_id': custom_cat['id'],
+            'notes': 'Atualizado',
+        },
+        headers=headers,
+    )
+    assert meta_patch.status_code == 200
+    assert meta_patch.json()['category_id'] == custom_cat['id']
+
+    txs_after_meta = list(
+        Transaction.objects.filter(recurrence_rule_id=rule_id).order_by(
+            'installment_number'
+        )
+    )
+    # Parcela 2 (já efetivada) preserva histórico
+    assert txs_after_meta[0].description == 'Banco Alpha — Financiamento'
+    # Parcelas 3..6 (pendentes) atualizadas
+    for pending_tx in txs_after_meta[1:]:
+        assert pending_tx.description == 'Banco Beta — Renegociado'
+        assert pending_tx.category_id == custom_cat['id']
+        assert pending_tx.notes == 'Atualizado'
+
+    # PROTECT em Account e Category vinculados ao empréstimo
+    with pytest.raises(ProtectedError):
+        Account.objects.get(pk=acc2['id']).delete()
+    with pytest.raises(ProtectedError):
+        Category.objects.get(pk=custom_cat['id']).delete()
+
+    # Cancelamento remove APENAS parcelas pendentes e preserva a efetivada!
+    cancelled = json_request(
+        'post',
+        f'/api/v1/loans/{loan["id"]}/status',
+        payload={'status': 'cancelled'},
+        headers=headers,
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()['status'] == 'cancelled'
+    assert cancelled.json()['remaining_cents'] == 0
+    remaining_txs = list(
+        Transaction.objects.filter(recurrence_rule_id=rule_id)
+    )
+    assert len(remaining_txs) == 1
+    assert remaining_txs[0].id == txs[0].id
+    assert remaining_txs[0].is_effective is True
+    assert RecurrenceRule.objects.get(pk=rule_id).is_active is False
+
+    # Bloqueio em toggle-effective de empréstimo cancelado
+    cancelled_toggle = json_request(
+        'post',
+        f'/api/v1/loans/{loan["id"]}/installments/{txs[0].id}/toggle-effective',
+        payload={},
+        headers=headers,
+    )
+    assert cancelled_toggle.status_code == 400
+    assert cancelled_toggle.json()['code'] == 'LOAN_CANCELLED'
+
+    # Desvincular account_id via PATCH sem efetivadas limpa parcelas e regra
+    detach_loan = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Desvincular Banco',
+            'principal_cents': 30000,
+            'start_date': today.isoformat(),
+            'installments_count': 3,
+            'account_id': acc1['id'],
+        },
+    )
+    detach_rule_id = Loan.objects.get(pk=detach_loan['id']).recurrence_rule_id
+    assert detach_rule_id is not None
+    detached = json_request(
+        'patch',
+        f'/api/v1/loans/{detach_loan["id"]}',
+        payload={'account_id': None},
+        headers=headers,
+    )
+    assert detached.status_code == 200
+    assert detached.json()['has_materialized_installments'] is False
+    assert detached.json()['account_id'] is None
+    assert not RecurrenceRule.objects.filter(pk=detach_rule_id).exists()
+    assert not Transaction.objects.filter(
+        recurrence_rule_id=detach_rule_id
+    ).exists()
+
+    # Toggle-effective em empréstimo sem parcelas materializadas -> 400
+    legacy_toggle = json_request(
+        'post',
+        f'/api/v1/loans/{detach_loan["id"]}/installments/1/toggle-effective',
+        payload={},
+        headers=headers,
+    )
+    assert legacy_toggle.status_code == 400
+    assert legacy_toggle.json()['code'] == 'LOAN_WITHOUT_INSTALLMENTS'
+
+    # Marcar empréstimo integrado como 'paid' efetiva parcelas pendentes
+    quick_settle = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Quitação Direta',
+            'principal_cents': 20000,
+            'start_date': today.isoformat(),
+            'installments_count': 2,
+            'account_id': acc1['id'],
+        },
+    )
+    quick_rule_id = Loan.objects.get(pk=quick_settle['id']).recurrence_rule_id
+    settled = json_request(
+        'post',
+        f'/api/v1/loans/{quick_settle["id"]}/status',
+        payload={'status': 'paid'},
+        headers=headers,
+    )
+    assert settled.status_code == 200
+    assert settled.json()['status'] == 'paid'
+    assert settled.json()['remaining_cents'] == 0
+    assert (
+        Transaction.objects.filter(
+            recurrence_rule_id=quick_rule_id,
+            is_effective=False,
+        ).count()
+        == 0
+    )
+
+    # DELETE de empréstimo integrado limpa parcelas e RecurrenceRule sem órfãos
+    loan_to_delete = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Loja Z',
+            'principal_cents': 60000,
+            'start_date': today.isoformat(),
+            'installments_count': 3,
+            'account_id': acc1['id'],
+        },
+    )
+    del_rule_id = Loan.objects.get(pk=loan_to_delete['id']).recurrence_rule_id
+    assert del_rule_id is not None
+    assert (
+        Transaction.objects.filter(recurrence_rule_id=del_rule_id).count() == 3
+    )
+
+    del_res = api_client.delete(
+        f'/api/v1/loans/{loan_to_delete["id"]}',
+        headers=headers,
+    )
+    assert del_res.status_code == 204
+    assert not Loan.objects.filter(pk=loan_to_delete['id']).exists()
+    assert not RecurrenceRule.objects.filter(pk=del_rule_id).exists()
+    assert not Transaction.objects.filter(
+        recurrence_rule_id=del_rule_id
+    ).exists()
+
+    # ZERO N+1 com vários empréstimos integrados
+    for idx in range(5):
+        _create_loan(
+            json_request,
+            headers,
+            {
+                'direction': 'borrowed',
+                'counterparty_name': f'Banco {idx}',
+                'principal_cents': 40000,
+                'start_date': today.isoformat(),
+                'installments_count': 4,
+                'account_id': acc1['id'],
+            },
+        )
+    with CaptureQueriesContext(connection) as ctx:
+        res_all = api_client.get('/api/v1/loans?status=all', headers=headers)
+    assert res_all.status_code == 200
+    assert len(res_all.json()['items']) >= 6
+    # Auth/session + profile + 1 query Loans + 1 query Transactions (ZERO N+1)
+    assert len(ctx) <= 6
+
+
+@pytest.mark.django_db
+def test_loans_v2_portable_backup_roundtrip_and_legacy_defaults(
+    json_request,
+    default_profile,
+    profile_headers,
+) -> None:
+    headers = profile_headers(default_profile)
+    acc = _create_account(
+        json_request,
+        headers,
+        'Conta Backup',
+        initial_balance_cents=100000,
+    )
+    created = _create_loan(
+        json_request,
+        headers,
+        {
+            'direction': 'borrowed',
+            'counterparty_name': 'Banco Backup',
+            'principal_cents': 100000,
+            'cet_mode': 'annual',
+            'interest_rate_bps': 2682,
+            'start_date': '2026-06-01',
+            'due_date': '2026-06-10',
+            'installments_count': 6,
+            'start_installment': 2,
+            'account_id': acc['id'],
+        },
+    )
+    loan_before = Loan.objects.get(pk=created['id'])
+    assert loan_before.recurrence_rule_id is not None
+
+    # 1) Roundtrip completo preservando campos v2 e FKs
+    payload = importer.export_portable_json_payload()
+    importer.load_portable_payload_into_db(payload)
+
+    reloaded = Loan.objects.get(pk=loan_before.id)
+    assert reloaded.cet_mode == LoanCetMode.ANNUAL
+    assert reloaded.start_installment == 2
+    assert reloaded.account_id == acc['id']
+    assert reloaded.category_id == loan_before.category_id
+    assert reloaded.recurrence_rule_id == loan_before.recurrence_rule_id
+    assert (
+        Transaction.objects.filter(
+            recurrence_rule_id=reloaded.recurrence_rule_id
+        ).count()
+        == 5
+    )
+
+    # 2) Backup legado sem colunas v2 na tabela loans usa defaults seguros
+    legacy_payload = {
+        'format': payload['format'],
+        'schema_version': payload['schema_version'],
+        'exported_at': payload['exported_at'],
+        'tables': {
+            **payload['tables'],
+            'loans': [
+                {
+                    k: v
+                    for k, v in row.items()
+                    if k
+                    not in {
+                        'cet_mode',
+                        'start_installment',
+                        'account_id',
+                        'category_id',
+                        'recurrence_rule_id',
+                    }
+                }
+                for row in payload['tables']['loans']
+            ],
+        },
+    }
+    importer.load_portable_payload_into_db(legacy_payload)
+    legacy_loan = Loan.objects.get(pk=loan_before.id)
+    assert legacy_loan.cet_mode == LoanCetMode.MONTHLY
+    assert legacy_loan.start_installment == 1
+    assert legacy_loan.account_id is None
+    assert legacy_loan.category_id is None
+    assert legacy_loan.recurrence_rule_id is None
