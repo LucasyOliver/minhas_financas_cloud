@@ -34,6 +34,8 @@ INSTALLED_APPS = [
     'apps.cards.apps.CardsConfig',
     'apps.budgets.apps.BudgetsConfig',
     'apps.goals.apps.GoalsConfig',
+    'apps.loans.apps.LoansConfig',
+    'apps.notes.apps.NotesConfig',
     'apps.reports.apps.ReportsConfig',
     'apps.backups.apps.BackupsConfig',
     'apps.market.apps.MarketConfig',

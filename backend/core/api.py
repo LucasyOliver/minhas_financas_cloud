@@ -5,7 +5,9 @@ from apps.budgets.api import router as budgets_router
 from apps.cards.api import router as cards_router
 from apps.categories.api import categories_router, tags_router
 from apps.goals.api import router as goals_router
+from apps.loans.api import router as loans_router
 from apps.market.api import router as market_router
+from apps.notes.api import router as notes_router
 from apps.profiles.api import router as profiles_router
 from apps.reports.api import (
     analytics_router,
@@ -39,6 +41,8 @@ api.add_router('/transactions', transactions_router)
 api.add_router('/cards', cards_router)
 api.add_router('/budgets', budgets_router)
 api.add_router('/goals', goals_router)
+api.add_router('/loans', loans_router)
+api.add_router('/notes', notes_router)
 api.add_router('/dashboard', dashboard_router)
 api.add_router('/analytics', analytics_router)
 api.add_router('/reports', reports_router)

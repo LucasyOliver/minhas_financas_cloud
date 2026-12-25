@@ -10,7 +10,9 @@ import { CardsPage } from '@/pages/Cards/CardsPage';
 import { CategoriesPage } from '@/pages/Categories/CategoriesPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { GoalsPage } from '@/pages/Goals/GoalsPage';
+import { LoansPage } from '@/pages/Loans/LoansPage';
 import { IndicatorsPage } from '@/pages/Market/IndicatorsPage';
+import { NotesPage } from '@/pages/Notes/NotesPage';
 import { ReportDetailPage } from '@/pages/Reports/ReportDetailPage';
 import { ReportsPage } from '@/pages/Reports/ReportsPage';
 import { SettingsPage } from '@/pages/Settings/SettingsPage';
@@ -49,6 +51,8 @@ export function App() {
           <Route path="/reports/detail" element={<ReportDetailPage />} />
           <Route path="/categories" element={<CategoriesPage />} />
           <Route path="/tags" element={<TagsPage />} />
+          <Route path="/loans" element={<LoansPage />} />
+          <Route path="/notes" element={<NotesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

@@ -36,6 +36,8 @@ from apps.cards.models import (
 )
 from apps.categories.models import Category, CategoryType, Tag
 from apps.goals.models import Goal, GoalContribution, GoalStatus
+from apps.loans.models import Loan, LoanDirection, LoanPayment, LoanStatus
+from apps.notes.models import FinancialNote
 from apps.profiles.models import Profile
 from apps.reports.models import SavedFilter, SavedFilterReportType
 from apps.transactions import attachments as tx_attachments
@@ -152,7 +154,7 @@ def fake_gcs(
 
 
 def _populate_complete_domain_dataset() -> dict[str, Any]:
-    """Creates records across all 18 domain models with FK relations."""
+    """Creates records across all 21 domain models with FK relations."""
     profile = Profile.objects.create(
         name='Perfil Portabilidade',
         icon='briefcase',
@@ -324,6 +326,38 @@ def _populate_complete_domain_dataset() -> dict[str, Any]:
         notes='Aporte junho',
     )
 
+    loan = Loan.objects.create(
+        profile=profile,
+        direction=LoanDirection.LENT,
+        counterparty_name='Carlos Portabilidade',
+        description='Empréstimo emergencial',
+        principal_cents=200000,
+        interest_rate_bps=150,
+        total_expected_cents=203000,
+        start_date=date(2026, 6, 1),
+        due_date=date(2026, 12, 1),
+        installments_count=2,
+        status=LoanStatus.OPEN,
+        notes='Parcelado em 2x',
+    )
+    loan_payment = LoanPayment.objects.create(
+        loan=loan,
+        amount_cents=100000,
+        payment_date=date(2026, 6, 20),
+        transaction=tx_recurring,
+        notes='Primeira parcela recebida',
+    )
+
+    financial_note = FinancialNote.objects.create(
+        profile=profile,
+        title='Lembrete Portabilidade',
+        content='Conferir extrato bancário mensal.',
+        color='#10B981',
+        is_pinned=True,
+        reminder_date=date(2026, 7, 10),
+        is_archived=False,
+    )
+
     saved_filter = SavedFilter.objects.create(
         profile=profile,
         name='Despesas Essenciais',
@@ -354,6 +388,9 @@ def _populate_complete_domain_dataset() -> dict[str, Any]:
         'budget_card': budget_card,
         'goal': goal,
         'goal_contribution': goal_contribution,
+        'loan': loan,
+        'loan_payment': loan_payment,
+        'financial_note': financial_note,
         'saved_filter': saved_filter,
     }
 
@@ -471,6 +508,41 @@ def test_portable_json_roundtrip_preserves_ids_protect_and_auth_user(
     assert reloaded_contrib.goal_id == dataset['goal'].id
     assert reloaded_contrib.transaction_id == dataset['tx_recurring'].id
     assert reloaded_contrib.amount_cents == 50000
+
+    reloaded_loan = Loan.objects.get(id=dataset['loan'].id)
+    assert reloaded_loan.counterparty_name == 'Carlos Portabilidade'
+    assert reloaded_loan.interest_rate_bps == 150
+    assert reloaded_loan.total_expected_cents == 203000
+    reloaded_loan_payment = LoanPayment.objects.get(
+        id=dataset['loan_payment'].id
+    )
+    assert reloaded_loan_payment.loan_id == dataset['loan'].id
+    assert reloaded_loan_payment.transaction_id == dataset['tx_recurring'].id
+    assert reloaded_loan_payment.amount_cents == 100000
+
+    reloaded_note = FinancialNote.objects.get(id=dataset['financial_note'].id)
+    assert reloaded_note.title == 'Lembrete Portabilidade'
+    assert reloaded_note.is_pinned is True
+    assert reloaded_note.reminder_date == date(2026, 7, 10)
+
+    # Compatibilidade com backups legados sem tabelas loans/loan_payments/notes
+    legacy_payload = {
+        'format': payload['format'],
+        'schema_version': payload['schema_version'],
+        'exported_at': payload['exported_at'],
+        'tables': {
+            k: v
+            for k, v in payload['tables'].items()
+            if k not in {'loans', 'loan_payments', 'financial_notes'}
+        },
+    }
+    legacy_counts = importer.load_portable_payload_into_db(legacy_payload)
+    assert legacy_counts['loans'] == 0
+    assert legacy_counts['loan_payments'] == 0
+    assert legacy_counts['financial_notes'] == 0
+    assert Loan.objects.count() == 0
+    assert LoanPayment.objects.count() == 0
+    assert FinancialNote.objects.count() == 0
 
     # auth_user table MUST remain untouched!
     persisted_user = User.objects.get(id=test_user.id)

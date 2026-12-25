@@ -36,6 +36,12 @@ export default defineConfig({
           if (normalizedId.includes('/src/pages/Market/')) {
             return 'market-page';
           }
+          if (normalizedId.includes('/src/pages/Loans/')) {
+            return 'loans-page';
+          }
+          if (normalizedId.includes('/src/pages/Notes/')) {
+            return 'notes-page';
+          }
           if (!normalizedId.includes('node_modules')) {
             return undefined;
           }

@@ -40,3 +40,4 @@ staticfiles/
 .neon
 node_modules/
 .env.local
+referencias-ui/

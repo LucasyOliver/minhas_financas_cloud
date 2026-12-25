@@ -12,6 +12,8 @@ export type DomainKey =
   | 'market'
   | 'categories'
   | 'tags'
+  | 'loans'
+  | 'notes'
   | 'settings';
 
 export interface DomainTheme {
@@ -168,6 +170,29 @@ const MARKET_SAPPHIRE_THEME: DomainTheme = {
   text: 'text-blue-700 dark:text-blue-300',
 };
 
+const LOANS_PETROL_THEME: DomainTheme = {
+  bar: 'bg-cyan-600 dark:bg-cyan-400',
+  badge: 'bg-cyan-600/12 text-cyan-800 dark:bg-cyan-400/15 dark:text-cyan-300',
+  pillActive:
+    'bg-cyan-600/12 text-cyan-800 border-cyan-600/25 dark:bg-cyan-400/15 dark:text-cyan-300 dark:border-cyan-400/30',
+  cta: 'bg-cyan-700 hover:bg-cyan-800 text-white dark:bg-cyan-500 dark:hover:bg-cyan-600 dark:text-slate-950',
+  sidebarActive:
+    'bg-cyan-600/12 text-cyan-800 dark:bg-cyan-400/15 dark:text-cyan-300',
+  text: 'text-cyan-700 dark:text-cyan-300',
+};
+
+const NOTES_EMERALD_THEME: DomainTheme = {
+  bar: 'bg-emerald-600 dark:bg-emerald-400',
+  badge:
+    'bg-emerald-600/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300',
+  pillActive:
+    'bg-emerald-600/12 text-emerald-800 border-emerald-600/25 dark:bg-emerald-400/15 dark:text-emerald-300 dark:border-emerald-400/30',
+  cta: 'bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-600 dark:text-slate-950',
+  sidebarActive:
+    'bg-emerald-600/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300',
+  text: 'text-emerald-700 dark:text-emerald-300',
+};
+
 export const DOMAIN_THEMES: Record<DomainKey, DomainTheme> = {
   dashboard: BLUE_THEME,
   accounts: BLUE_THEME,
@@ -182,6 +207,8 @@ export const DOMAIN_THEMES: Record<DomainKey, DomainTheme> = {
   market: MARKET_SAPPHIRE_THEME,
   categories: TEAL_THEME,
   tags: ROSE_THEME,
+  loans: LOANS_PETROL_THEME,
+  notes: NOTES_EMERALD_THEME,
   settings: SLATE_THEME,
 };
 

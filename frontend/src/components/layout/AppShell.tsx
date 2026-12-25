@@ -31,6 +31,8 @@ const RESUMABLE_PATHS = new Set<string>([
   '/reports',
   '/categories',
   '/tags',
+  '/loans',
+  '/notes',
   '/settings',
 ]);
 

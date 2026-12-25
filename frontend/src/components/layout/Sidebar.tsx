@@ -7,6 +7,7 @@ import {
   Cloud,
   CreditCard,
   FileBarChart2,
+  HandCoins,
   Landmark,
   LayoutGrid,
   LogOut,
@@ -17,6 +18,7 @@ import {
   Settings,
   Shapes,
   Sparkles,
+  StickyNote,
   Sun,
   Tag,
   Target,
@@ -57,6 +59,8 @@ const MVP_NAV_ITEMS: NavItem[] = [
   { label: 'Indicadores', to: '/market', icon: Landmark, domain: 'market' },
   { label: 'Categorias', to: '/categories', icon: Shapes, domain: 'categories' },
   { label: 'Tags', to: '/tags', icon: Tag, domain: 'tags' },
+  { label: 'Empréstimos', to: '/loans', icon: HandCoins, domain: 'loans' },
+  { label: 'Notas', to: '/notes', icon: StickyNote, domain: 'notes' },
 ];
 
 const PHASE2_NAV_ITEMS: Phase2Item[] = [

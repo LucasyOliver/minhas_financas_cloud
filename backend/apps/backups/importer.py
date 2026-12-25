@@ -26,6 +26,8 @@ from apps.budgets.models import (
 from apps.cards.models import CardInvoice, CreditCard, InvoicePayment
 from apps.categories.models import Category, Tag
 from apps.goals.models import Goal, GoalContribution
+from apps.loans.models import Loan, LoanPayment
+from apps.notes.models import FinancialNote
 from apps.profiles.models import Profile
 from apps.reports.models import SavedFilter
 from apps.transactions.models import (
@@ -58,6 +60,9 @@ DOMAIN_MODELS: tuple[type[models.Model], ...] = (
     BudgetCard,
     Goal,
     GoalContribution,
+    Loan,
+    LoanPayment,
+    FinancialNote,
     SavedFilter,
 )
 
