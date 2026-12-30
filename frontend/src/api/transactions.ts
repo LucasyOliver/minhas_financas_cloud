@@ -38,7 +38,12 @@ function buildTransactionsListPath(params: TransactionsListParams): string {
   appendIfDefined('credit_card_id', params.credit_card_id);
   appendIfDefined('invoice_id', params.invoice_id);
   appendIfDefined('category_id', params.category_id);
-  appendIfDefined('debit_only', params.debit_only);
+  if (params.debit_only) {
+    searchParams.set('debit_only', 'true');
+  }
+  if (params.credit_only) {
+    searchParams.set('credit_only', 'true');
+  }
   appendIfDefined('search', params.search);
   appendIfDefined('sort_by', params.sort_by);
   appendIfDefined('page', params.page);

@@ -158,6 +158,7 @@ export interface TransactionsListParams {
   category_id?: number;
   tag_ids?: number[];
   debit_only?: boolean;
+  credit_only?: boolean;
   search?: string;
   sort_by?: TransactionSortBy;
   page?: number;

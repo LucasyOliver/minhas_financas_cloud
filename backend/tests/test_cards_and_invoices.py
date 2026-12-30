@@ -1598,3 +1598,217 @@ def test_manual_close_invoice_transaction_card_filters_and_no_n_plus_one(
     # Consultas agregadas em lote (sem N+1 por cartão ou por fatura)
     assert len(ctx) <= 15
     assert card2_overview['closing_mode'] == ClosingMode.FIXED_DAY
+
+
+@pytest.mark.django_db
+def test_list_transactions_credit_card_credit_only_and_debit_only_filters(
+    api_client,
+    json_request,
+    default_profile,
+    profile_headers,
+):
+    # Arrange
+    headers = profile_headers(default_profile)
+    acc = _create_account(
+        json_request,
+        headers,
+        'Conta Principal',
+        initial_balance_cents=1000000,
+    )
+    cat_exp = _create_category(
+        json_request,
+        headers,
+        'Compras Cartão',
+        cat_type='expense',
+    )
+    cat_inc = _create_category(
+        json_request,
+        headers,
+        'Salário Mensal',
+        cat_type='income',
+    )
+
+    # Cartão 1: fecha dia 20, vence dia 10 do mês seguinte
+    # (compra em 2028-02-18 -> fatura de 2028-03 com vencimento 2028-03-10)
+    card1 = _create_card(
+        json_request,
+        headers,
+        {
+            'name': 'Nubank Ultravioleta',
+            'credit_limit_cents': 500000,
+            'default_payment_account_id': acc['id'],
+            'closing_mode': 'fixed_day',
+            'closing_day': 20,
+            'due_day': 10,
+        },
+    )
+    # Cartão 2: fecha dia 15, vence dia 25 do mesmo mês
+    card2 = _create_card(
+        json_request,
+        headers,
+        {
+            'name': 'Inter Black',
+            'credit_limit_cents': 500000,
+            'default_payment_account_id': acc['id'],
+            'closing_mode': 'fixed_day',
+            'closing_day': 15,
+            'due_day': 25,
+        },
+    )
+
+    # Compra no Cartão 1 feita em fevereiro mas com vencimento em 2028-03-10
+    tx_card1 = _create_tx(
+        json_request,
+        headers,
+        {
+            'type': 'expense',
+            'description': 'Restaurante Nubank',
+            'amount_cents': 40000,
+            'date_transaction': '2028-02-18',
+            'credit_card_id': card1['id'],
+            'category_id': cat_exp['id'],
+        },
+    )
+    assert tx_card1['date_due'] == '2028-03-10'
+
+    # Quitar fatura do Cartão 1 para marcar tx_card1 como efetivada e gerar
+    # um invoice_payment na conta bancária (que NÃO deve entrar em credit_only)
+    pay_res = json_request(
+        'post',
+        f'/api/v1/cards/invoices/{tx_card1["invoice_id"]}/payments',
+        payload={
+            'account_id': acc['id'],
+            'amount_cents': 40000,
+            'payment_date': '2028-03-10',
+        },
+        headers=headers,
+    )
+    assert pay_res.status_code == 200
+
+    # Compra pendente no Cartão 2 em março (vence em 2028-03-25)
+    tx_card2 = _create_tx(
+        json_request,
+        headers,
+        {
+            'type': 'expense',
+            'description': 'Assinatura Inter',
+            'amount_cents': 15000,
+            'date_transaction': '2028-03-05',
+            'credit_card_id': card2['id'],
+            'category_id': cat_exp['id'],
+        },
+    )
+    assert tx_card2['date_due'] == '2028-03-25'
+
+    # Lançamentos em conta bancária (1 receita efetivada + 1 despesa pendente)
+    tx_income = _create_tx(
+        json_request,
+        headers,
+        {
+            'type': 'income',
+            'description': 'Salário Março',
+            'amount_cents': 300000,
+            'date_transaction': '2028-03-01',
+            'date_due': '2028-03-01',
+            'date_effective': '2028-03-01',
+            'is_effective': True,
+            'account_id': acc['id'],
+            'category_id': cat_inc['id'],
+        },
+    )
+    tx_debit = _create_tx(
+        json_request,
+        headers,
+        {
+            'type': 'expense',
+            'description': 'Aluguel Conta',
+            'amount_cents': 120000,
+            'date_transaction': '2028-03-08',
+            'date_due': '2028-03-15',
+            'is_effective': False,
+            'account_id': acc['id'],
+            'category_id': cat_exp['id'],
+        },
+    )
+
+    # Act & Assert 1: Filtro por cartão específico (credit_card_id=card1)
+    # em date_reference=due encontra a compra de fev que vence em março
+    res_card1 = api_client.get(
+        '/api/v1/transactions?year=2028&month=3&date_reference=due'
+        f'&credit_card_id={card1["id"]}',
+        headers=headers,
+    )
+    assert res_card1.status_code == 200
+    data_card1 = res_card1.json()
+    assert data_card1['total'] == 1
+    assert [t['id'] for t in data_card1['items']] == [tx_card1['id']]
+    assert data_card1['summary'] == {
+        'income_effective_cents': 0,
+        'income_pending_cents': 0,
+        'expense_effective_cents': 40000,
+        'expense_pending_cents': 0,
+        'net_effective_cents': -40000,
+        'net_projected_cents': -40000,
+    }
+
+    # Act & Assert 2: Filtro credit_only=true retorna apenas compras de
+    # todos os cartões (exclui conta e invoice_payment) e soma no summary
+    res_credit_only = api_client.get(
+        '/api/v1/transactions?year=2028&month=3&date_reference=due'
+        '&credit_only=true',
+        headers=headers,
+    )
+    assert res_credit_only.status_code == 200
+    data_credit = res_credit_only.json()
+    assert data_credit['total'] == 2
+    assert {t['id'] for t in data_credit['items']} == {
+        tx_card1['id'],
+        tx_card2['id'],
+    }
+    assert all(t['credit_card_id'] is not None for t in data_credit['items'])
+    assert data_credit['summary'] == {
+        'income_effective_cents': 0,
+        'income_pending_cents': 0,
+        'expense_effective_cents': 40000,
+        'expense_pending_cents': 15000,
+        'net_effective_cents': -40000,
+        'net_projected_cents': -55000,
+    }
+
+    # Act & Assert 3: Filtro debit_only=true retorna apenas movimentações
+    # de conta bancária (receita, despesa em conta e invoice_payment),
+    # excluindo compras de cartão e mantendo summary sem dupla contagem
+    res_debit_only = api_client.get(
+        '/api/v1/transactions?year=2028&month=3&date_reference=due'
+        '&debit_only=true',
+        headers=headers,
+    )
+    assert res_debit_only.status_code == 200
+    data_debit = res_debit_only.json()
+    debit_ids = {t['id'] for t in data_debit['items']}
+    assert tx_income['id'] in debit_ids
+    assert tx_debit['id'] in debit_ids
+    assert tx_card1['id'] not in debit_ids
+    assert tx_card2['id'] not in debit_ids
+    assert all(t['credit_card_id'] is None for t in data_debit['items'])
+    assert data_debit['summary'] == {
+        'income_effective_cents': 300000,
+        'income_pending_cents': 0,
+        'expense_effective_cents': 0,
+        'expense_pending_cents': 120000,
+        'net_effective_cents': 300000,
+        'net_projected_cents': 180000,
+    }
+
+    # Act & Assert 4: Em date_reference=transaction em fevereiro, credit_only
+    # retorna apenas a compra feita em 2028-02-18 no Cartão 1
+    res_feb_credit = api_client.get(
+        '/api/v1/transactions?year=2028&month=2&date_reference=transaction'
+        '&credit_only=true',
+        headers=headers,
+    )
+    assert res_feb_credit.status_code == 200
+    data_feb_credit = res_feb_credit.json()
+    assert data_feb_credit['total'] == 1
+    assert [t['id'] for t in data_feb_credit['items']] == [tx_card1['id']]
+    assert data_feb_credit['summary']['expense_effective_cents'] == 40000

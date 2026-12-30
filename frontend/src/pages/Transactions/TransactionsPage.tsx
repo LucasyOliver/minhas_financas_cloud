@@ -40,6 +40,7 @@ import { Card, SubCard } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/form-controls';
 import { useAccounts } from '@/hooks/useAccounts';
+import { useCards } from '@/hooks/useCards';
 import { useCategories, useTags } from '@/hooks/useCategories';
 import {
   useBatchDeleteTransactions,
@@ -103,6 +104,54 @@ function isValidTxType(value: string | null): value is TxType {
   );
 }
 
+interface ParsedSourceFilter {
+  accountId?: number;
+  creditCardId?: number;
+  debitOnly?: boolean;
+  creditOnly?: boolean;
+}
+
+function parseSourceFilter(value: string): ParsedSourceFilter {
+  if (value === 'all_accounts') {
+    return { debitOnly: true };
+  }
+  if (value === 'all_cards') {
+    return { creditOnly: true };
+  }
+  if (value.startsWith('account:')) {
+    const id = Number.parseInt(value.slice('account:'.length), 10);
+    if (Number.isInteger(id) && id > 0) {
+      return { accountId: id };
+    }
+  }
+  if (value.startsWith('card:')) {
+    const id = Number.parseInt(value.slice('card:'.length), 10);
+    if (Number.isInteger(id) && id > 0) {
+      return { creditCardId: id };
+    }
+  }
+  return {};
+}
+
+function resolveSourceFilterFromSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  const urlCreditCardId = params.get('credit_card_id');
+  if (urlCreditCardId && /^\d+$/.test(urlCreditCardId)) {
+    return `card:${urlCreditCardId}`;
+  }
+  const urlAccountId = params.get('account_id');
+  if (urlAccountId && /^\d+$/.test(urlAccountId)) {
+    return `account:${urlAccountId}`;
+  }
+  if (params.get('credit_only') === 'true') {
+    return 'all_cards';
+  }
+  if (params.get('debit_only') === 'true') {
+    return 'all_accounts';
+  }
+  return '';
+}
+
 export function TransactionsPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,7 +172,9 @@ export function TransactionsPage() {
   const [recurrenceFilter, setRecurrenceFilter] = React.useState<
     RecurrenceType | ''
   >('');
-  const [accountFilter, setAccountFilter] = React.useState<string>('');
+  const [sourceFilter, setSourceFilter] = React.useState<string>(() =>
+    resolveSourceFilterFromSearch(location.search),
+  );
   const [categoryFilter, setCategoryFilter] = React.useState<string>('');
   const [tagFilter, setTagFilter] = React.useState<string>('');
   const [dateReference, setDateReference] =
@@ -155,7 +206,7 @@ export function TransactionsPage() {
     null,
   );
 
-  // URL search params & navigation state integration (?account_id=, ?new=1, ?type=, ?category_id=)
+  // URL search params & navigation state integration (?account_id=, ?credit_card_id=, ?debit_only=, ?credit_only=, ?new=1, ?type=, ?category_id=)
   React.useEffect(() => {
     const params = new URLSearchParams(location.search);
     const state = location.state as {
@@ -163,10 +214,7 @@ export function TransactionsPage() {
       initialType?: CreateTxType;
     } | null;
 
-    const urlAccountId = params.get('account_id');
-    if (urlAccountId && /^\d+$/.test(urlAccountId)) {
-      setAccountFilter(urlAccountId);
-    }
+    setSourceFilter(resolveSourceFilterFromSearch(location.search));
 
     const urlCategoryId = params.get('category_id');
     if (urlCategoryId && /^\d+$/.test(urlCategoryId)) {
@@ -241,7 +289,7 @@ export function TransactionsPage() {
     typeFilter,
     statusFilter,
     recurrenceFilter,
-    accountFilter,
+    sourceFilter,
     categoryFilter,
     tagFilter,
     dateReference,
@@ -256,6 +304,12 @@ export function TransactionsPage() {
     include_archived: false,
   });
   const accounts = accountsData?.items ?? [];
+  const { data: cardsData } = useCards({
+    year,
+    month,
+    include_archived: false,
+  });
+  const cards = cardsData?.items ?? [];
   const { data: expenseCategories = [] } = useCategories({
     type: 'expense',
     include_archived: false,
@@ -267,9 +321,10 @@ export function TransactionsPage() {
   const { data: tags = [] } = useTags(false);
 
   // Main transactions query
-  const parsedAccountFilter = accountFilter
-    ? Number.parseInt(accountFilter, 10)
-    : undefined;
+  const parsedSourceFilter = React.useMemo(
+    () => parseSourceFilter(sourceFilter),
+    [sourceFilter],
+  );
   const parsedCategoryFilter = categoryFilter
     ? Number.parseInt(categoryFilter, 10)
     : undefined;
@@ -284,7 +339,10 @@ export function TransactionsPage() {
     type: typeFilter || undefined,
     status: statusFilter,
     recurrence_type: recurrenceFilter || undefined,
-    account_id: parsedAccountFilter,
+    account_id: parsedSourceFilter.accountId,
+    credit_card_id: parsedSourceFilter.creditCardId,
+    debit_only: parsedSourceFilter.debitOnly,
+    credit_only: parsedSourceFilter.creditOnly,
     category_id: parsedCategoryFilter,
     tag_ids: parsedTagFilter !== undefined ? [parsedTagFilter] : undefined,
     search: trimmedSearch || undefined,
@@ -315,17 +373,43 @@ export function TransactionsPage() {
     typeFilter !== '' ||
     statusFilter !== 'all' ||
     recurrenceFilter !== '' ||
-    accountFilter !== '' ||
+    sourceFilter !== '' ||
     categoryFilter !== '' ||
     tagFilter !== '' ||
     dateReference !== 'due' ||
     sortBy !== 'date_due_asc';
 
+  const handleSourceFilterChange = (nextValue: string) => {
+    setSourceFilter(nextValue);
+    const params = new URLSearchParams(location.search);
+    params.delete('account_id');
+    params.delete('credit_card_id');
+    params.delete('debit_only');
+    params.delete('credit_only');
+
+    const parsed = parseSourceFilter(nextValue);
+    if (parsed.accountId !== undefined) {
+      params.set('account_id', String(parsed.accountId));
+    } else if (parsed.creditCardId !== undefined) {
+      params.set('credit_card_id', String(parsed.creditCardId));
+    } else if (parsed.debitOnly) {
+      params.set('debit_only', 'true');
+    } else if (parsed.creditOnly) {
+      params.set('credit_only', 'true');
+    }
+
+    const nextSearch = params.toString();
+    navigate(
+      nextSearch ? `${location.pathname}?${nextSearch}` : location.pathname,
+      { replace: true },
+    );
+  };
+
   const handleClearFilters = () => {
     setTypeFilter('');
     setStatusFilter('all');
     setRecurrenceFilter('');
-    setAccountFilter('');
+    setSourceFilter('');
     setCategoryFilter('');
     setTagFilter('');
     setDateReference('due');
@@ -773,21 +857,36 @@ export function TransactionsPage() {
           )}
         </div>
 
-        {/* Linha 2: Conta, Categoria, Tag, Data de referência, Ordenação */}
+        {/* Linha 2: Conta/Cartão, Categoria, Tag, Data de referência, Ordenação */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {/* Conta */}
+          {/* Conta ou Cartão */}
           <select
-            aria-label="Filtrar por conta"
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
+            aria-label="Filtrar por conta ou cartão"
+            value={sourceFilter}
+            onChange={(e) => handleSourceFilterChange(e.target.value)}
             className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
           >
-            <option value="">Todas as contas</option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={String(acc.id)}>
-                {acc.name}
-              </option>
-            ))}
+            <option value="">Todas as contas e cartões</option>
+            <option value="all_accounts">Somente contas</option>
+            <option value="all_cards">Todos os cartões de crédito</option>
+            {accounts.length > 0 && (
+              <optgroup label="Contas">
+                {accounts.map((acc) => (
+                  <option key={`acc-${acc.id}`} value={`account:${acc.id}`}>
+                    {acc.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {cards.length > 0 && (
+              <optgroup label="Cartões de crédito">
+                {cards.map((card) => (
+                  <option key={`card-${card.id}`} value={`card:${card.id}`}>
+                    💳 {card.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           {/* Categoria */}
@@ -1528,7 +1627,9 @@ export function TransactionsPage() {
         }}
         initialType={drawerInitialType}
         editingTransaction={editingTx}
-        defaultAccountId={parsedAccountFilter ?? null}
+        defaultAccountId={parsedSourceFilter.accountId ?? null}
+        defaultCardId={parsedSourceFilter.creditCardId ?? null}
+        initialUseCreditCard={parsedSourceFilter.creditCardId !== undefined}
       />
 
       {/* Modal de escopo ao excluir lançamento recorrente */}

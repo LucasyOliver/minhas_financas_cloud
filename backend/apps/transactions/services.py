@@ -1951,6 +1951,7 @@ def list_transactions(
     category_id: int | None = None,
     tag_ids: list[int] | None = None,
     debit_only: bool = False,
+    credit_only: bool = False,
     search: str | None = None,
     sort_by: TransactionSortBy = 'date_due_asc',
     page: int = 1,
@@ -2017,6 +2018,9 @@ def list_transactions(
 
     if debit_only:
         qs = qs.filter(credit_card_id__isnull=True)
+
+    if credit_only:
+        qs = qs.filter(credit_card__isnull=False)
 
     if category_id is not None:
         qs = qs.filter(
